@@ -21,19 +21,45 @@ if (isset($_SESSION['user_id'])) {
     $_SESSION['last_activity'] = time();
 }
 
-// ─── Banco de Dados ───────────────────────────────────────────
-define('DB_HOST', 'sql302.infinityfree.com');
-define('DB_NAME', 'if0_41328780_pedidos');
-define('DB_USER', 'if0_41328780');
-define('DB_PASS', 'JDByj8rO6qKQhKF');
+// ─── Carregar variáveis de ambiente do .env ──────────────────
+function loadEnv(string $path = __DIR__ . '/../.env'): void {
+    if (!file_exists($path)) return;
 
-// ─── SMTP (MailerSend) ────────────────────────────────────────
-define('SMTP_HOST', 'smtp.mailersend.net');
-define('SMTP_PORT', 587);
-define('SMTP_USER', 'MS_QdA75C@test-nrw7gym0m8jg2k8e.mlsender.net');
-define('SMTP_PASS', 'mssp.K7prS9N.351ndgw29pdgzqx8.D5huRt2');
-define('SMTP_FROM', 'MS_QdA75C@test-nrw7gym0m8jg2k8e.mlsender.net');
-define('SMTP_NAME', 'Gasômetro Madeiras');
+    $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    foreach ($lines as $line) {
+        if (str_starts_with($line, '#')) continue;
+        if (strpos($line, '=') === false) continue;
+
+        [$key, $value] = explode('=', $line, 2);
+        $key = trim($key);
+        $value = trim($value);
+
+        // Remove aspas se existirem
+        if ((str_starts_with($value, '"') && str_ends_with($value, '"')) ||
+            (str_starts_with($value, "'") && str_ends_with($value, "'"))) {
+            $value = substr($value, 1, -1);
+        }
+
+        if (!isset($_ENV[$key])) $_ENV[$key] = $value;
+        if (!isset($_SERVER[$key])) $_SERVER[$key] = $value;
+    }
+}
+
+loadEnv();
+
+// ─── Banco de Dados (lê de .env ou usa padrão) ────────────────
+define('DB_HOST', $_ENV['DB_HOST'] ?? 'localhost');
+define('DB_NAME', $_ENV['DB_NAME'] ?? 'pedidos');
+define('DB_USER', $_ENV['DB_USER'] ?? 'root');
+define('DB_PASS', $_ENV['DB_PASS'] ?? '');
+
+// ─── SMTP (MailerSend, lê de .env ou usa padrão) ──────────────
+define('SMTP_HOST', $_ENV['SMTP_HOST'] ?? 'smtp.mailersend.net');
+define('SMTP_PORT', $_ENV['SMTP_PORT'] ?? 587);
+define('SMTP_USER', $_ENV['SMTP_USER'] ?? '');
+define('SMTP_PASS', $_ENV['SMTP_PASS'] ?? '');
+define('SMTP_FROM', $_ENV['SMTP_FROM'] ?? '');
+define('SMTP_NAME', $_ENV['SMTP_NAME'] ?? 'Gasômetro Madeiras');
 
 // ─── Conexão PDO ─────────────────────────────────────────────
 try {
