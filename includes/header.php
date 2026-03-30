@@ -45,6 +45,7 @@ $canc_pages   = ['cancelamentos.php','cadastro_cancelamento.php','detalhes_cance
 $dev_pages    = ['devolucoes.php','folha_devolucao.php','detalhes_devolucao.php'];
 $otif_pages   = ['otif.php','cadastro_otif.php'];
 $corte_pages  = ['pedidos_corte.php','cadastro_pedido_corte.php','detalhes_pedido_corte.php'];
+$relatorio_pages = ['relatorio_expedicao_diario.php'];
 // dashboard pages registered above in $dash_pages
 $admin_pages  = ['index.php','auditoria.php','configuracoes.php','usuarios.php','rotas.php',
                  'motivos_cancelamento.php','editar_usuario.php','motivos_otif.php'];
@@ -55,6 +56,7 @@ $canc_active   = in_array($cp, $canc_pages);
 $dev_active    = in_array($cp, $dev_pages);
 $otif_active   = in_array($cp, $otif_pages);
 $corte_active  = in_array($cp, $corte_pages);
+$relatorio_active = in_array($cp, $relatorio_pages);
 $admin_active  = in_array($cp, $admin_pages) || str_contains($_SERVER['PHP_SELF'] ?? '', '/admin/');
 
 $canc_label = $role === 'vendedor' ? 'Meus Cancelamentos' : 'Cancelamentos';
@@ -464,6 +466,11 @@ try {
             <a href="/otif.php" class="nav-item <?= $otif_active?'active':'' ?>">
                 <i class="fas fa-chart-line ic-otif"></i><span>OTIF</span>
             </a>
+
+            <div class="nav-sep"></div>
+            <a href="/relatorio_expedicao_diario.php" class="nav-item <?= $relatorio_active?'active':'' ?>">
+                <i class="fas fa-file-pdf ic-relatorio"></i><span>Expedição</span>
+            </a>
             <?php endif; ?>
 
             <?php if ($role === 'admin'): ?>
@@ -672,6 +679,9 @@ try {
         <?php if (in_array($role, ['admin','expedicao','gestor'])): ?>
         <a href="/otif.php" class="nav-item <?= $otif_active?'active':'' ?>">
             <i class="fas fa-chart-line ic-otif"></i>OTIF
+        </a>
+        <a href="/relatorio_expedicao_diario.php" class="nav-item <?= $relatorio_active?'active':'' ?>">
+            <i class="fas fa-file-pdf ic-relatorio"></i>Expedição
         </a>
         <?php endif; ?>
 
