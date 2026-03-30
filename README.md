@@ -85,11 +85,11 @@
 - Retenção: 90 dias (auto-limpeza)
 - Rastreamento de tentativas de login
 
-✅ **Configuração de Servidor**
-- `.htaccess` com configurações de segurança
-- Timezone Brasil via Apache
-- Charset UTF-8mb4 no banco de dados
-- Suporte IPv4 e IPv6 (via X-Forwarded-For)
+✅ **Configuração de Segurança**
+- Credenciais carregadas via variáveis de ambiente (`.env`)
+- `.env` nunca é commitado no Git
+- Suporte para múltiplos ambientes (local, staging, production)
+- Timezone Brasil configurado automaticamente
 
 ✅ **Automação de Segurança**
 - Arquivamento automático de pedidos completos > 7 dias
@@ -131,41 +131,81 @@
 
 ## 🚀 Instalação & Setup
 
-### Pré-requisitos
-- PHP 7.4 ou superior
-- MySQL/MariaDB 5.7+
-- Servidor Apache com mod_rewrite
+### 📋 Pré-requisitos
+- **PHP 7.4+** (com extensões: `pdo_mysql`, `mbstring`)
+- **MySQL 5.7+** ou **MariaDB 10.3+**
+- **Git** (opcional)
+- **Composer** (opcional)
 
-### Variáveis de Ambiente
+### ⚡ Instalação Rápida (Recomendado)
 
-Crie um arquivo `.env` (copie de `.env.example`):
-
+#### Linux / macOS
 ```bash
-cp .env.example .env
+git clone https://github.com/iPedriNNz/GasOPS.git
+cd GasOPS
+chmod +x install.sh
+./install.sh
 ```
 
-Configure credenciais:
+#### Windows (PowerShell)
+```powershell
+git clone https://github.com/iPedriNNz/GasOPS.git
+cd GasOPS
+Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process
+.\install.ps1
+```
+
+#### Manual
+1. Abra o arquivo **`INSTALL.md`** para instruções passo a passo
+2. Use o script correspondente ao seu SO
+
+### 🔑 Credenciais Iniciais
+
+Após a instalação, acesse com:
+```
+Email: admin@gasops.local
+Senha: admin123
+```
+
+⚠️ **Altere a senha após o primeiro login!**
+
+### 📁 Arquivos de Instalação
+
+- **`INSTALL.md`** - Guia completo com instruções para todos os SOs
+- **`install.sh`** - Script automático para Linux/macOS
+- **`install.ps1`** - Script automático para Windows PowerShell
+- **`database.sql`** - Schema do banco de dados com dados iniciais
+
+### 🔐 Variáveis de Ambiente
+
+O arquivo `.env` contém credenciais sensíveis:
+
 ```env
-DB_HOST=seu_host_mysql
-DB_NAME=seu_banco_dados
-DB_USER=seu_usuario_mysql
-DB_PASS=sua_senha_mysql
-SMTP_USER=seu_email_mailersend
+DB_HOST=localhost
+DB_NAME=gasops_db
+DB_USER=gasops_user
+DB_PASS=sua_senha_aqui
+
+SMTP_HOST=smtp.mailersend.net
+SMTP_PORT=587
+SMTP_USER=seu_email@mailersend.net
 SMTP_PASS=sua_senha_smtp
 ```
 
-**⚠️ IMPORTANTE**: Nunca commitar `.env` com credenciais reais. Use `.env.example` como template.
+**✅ SEGURANÇA:**
+- `.env` está **protegido** por `.gitignore` (nunca commitado)
+- `.env.example` é um template público para referência
+- Use o script `install.sh` ou `install.ps1` para gerar `.env` automaticamente
 
-### Setup do Banco de Dados
+### 🗄️ Banco de Dados
 
-1. Crie o banco de dados MySQL
-2. Importe o schema (se disponível em SQL)
-3. Configure credenciais em `includes/config.php` ou `.env`
+O arquivo **`database.sql`** contém:
+- ✅ Schema completo de todas as tabelas
+- ✅ Índices para performance
+- ✅ Dados iniciais (usuário admin + motivos)
+- ✅UTF-8MB4 para caracteres especiais
 
-### Verificação de Acesso
-- Acesse: `http://seu-servidor/index.php`
-- Login padrão: Verificar com administrador
-- Dashboard: `http://seu-servidor/dashboard.php`
+O script de instalação importa automaticamente.
 
 ## 🔄 Automações & Cron Jobs
 
@@ -216,31 +256,30 @@ Sempre usar:
 - Status: Estados pré-definidos (`agendado_vendedor`, `em_rota`, `entregue`, etc)
 - Roles: `vendedor`, `gestor`, `admin` (com permissões implícitas)
 
-## 🐛 Troubleshooting
+## 📚 Recursos Adicionais
 
-### Conexão com Banco de Dados
-```php
-// Teste em debug
-try {
-    echo $pdo->query("SELECT 1")->fetch()[0];
-} catch (PDOException $e) {
-    var_dump($e->getMessage());
-}
-```
+- **GitHub**: https://github.com/iPedriNNz/GasOPS
+- **Releases**: https://github.com/iPedriNNz/GasOPS/releases
+- **Issues**: https://github.com/iPedriNNz/GasOPS/issues
 
-### Session Timeout
-- Padrão: 2 horas
-- Configurar em `includes/config.php` linha 13
+## 🐛 Troubleshooting Rápido
 
-### Envio de Emails
-- Verificar credenciais SMTP em `includes/config.php`
-- Testar com: `php includes/mailer.php`
+| Problema | Solução |
+|----------|---------|
+| "PHP not found" | Instale PHP 7.4+ via apt/brew/XAMPP |
+| "MySQL connection refused" | Inicie MySQL (systemctl start mysql) |
+| ".env não existe" | Execute `cp .env.example .env` |
+| "Permission denied" | Execute `chmod 755 uploads/` |
+| "pdo_mysql not found" | Instale extensão via apt/brew |
+
+Veja **`INSTALL.md`** para troubleshooting completo.
 
 ## 📞 Suporte & Contato
 
 - **Desenvolvedor**: iPedriNNz
 - **Projeto**: [GitHub](https://github.com/iPedriNNz/GasOPS)
 - **Status**: Em desenvolvimento ativo
+- **Issues**: https://github.com/iPedriNNz/GasOPS/issues
 
 ## 📄 Licença
 
@@ -250,4 +289,5 @@ Proibida reprodução, distribuição ou uso comercial sem autorização.
 ---
 
 **Última atualização**: Março 2026
-**Versão**: 1.0.0 (Initial Release)
+**Versão**: 1.1.0 (Installation & Database)
+**Versioning**: Git Tags - `v1.0.0`, `v1.0.1`, `v1.1.0`
