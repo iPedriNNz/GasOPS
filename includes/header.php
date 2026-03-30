@@ -468,8 +468,8 @@ try {
             </a>
 
             <div class="nav-sep"></div>
-            <a href="/relatorio_expedicao_diario.php" class="nav-item <?= $relatorio_active?'active':'' ?>">
-                <i class="fas fa-file-pdf ic-relatorio"></i><span>Expedição</span>
+            <a href="/relatorio_diario_v2.php" class="nav-item <?= $relatorio_active?'active':'' ?>">
+                <i class="fas fa-file-pdf ic-relatorio"></i><span>Rel. Diario</span>
             </a>
             <?php endif; ?>
 
@@ -680,8 +680,8 @@ try {
         <a href="/otif.php" class="nav-item <?= $otif_active?'active':'' ?>">
             <i class="fas fa-chart-line ic-otif"></i>OTIF
         </a>
-        <a href="/relatorio_expedicao_diario.php" class="nav-item <?= $relatorio_active?'active':'' ?>">
-            <i class="fas fa-file-pdf ic-relatorio"></i>Expedição
+        <a href="/relatorio_diario_v2.php" class="nav-item <?= $relatorio_active?'active':'' ?>">
+            <i class="fas fa-file-pdf ic-relatorio"></i>Rel. Diario
         </a>
         <?php endif; ?>
 
