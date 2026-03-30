@@ -34,6 +34,7 @@ node_modules/
 npm-debug.log
 yarn-error.log
 
-# Database backups
+# Database backups (excepto schema base)
 *.sql
+!database.sql
 *.bak
