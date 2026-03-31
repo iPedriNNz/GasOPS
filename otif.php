@@ -145,11 +145,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_diverg']) && $
     header('Location: otif.php'); exit;
 }
 
-// ── Filtro de range (padrão = pesquisa geral) ────────────────
-// Se vem da busca (query string vazia) ou não especificou range, usa pesquisa geral
-$tem_query_string = !empty($_SERVER['QUERY_STRING']);
-$range = $_GET['range'] ?? (!$tem_query_string ? 'pesquisa_geral' : 'hoje');
-$pesquisa_geral = isset($_GET['pesquisa_geral']) && $_GET['pesquisa_geral'] === '1' || $range === 'pesquisa_geral';
+// ── Filtro de range (padrão = hoje) ──────────────────────────
+// Pesquisa geral apenas se explicitamente marcado com ?pesquisa_geral=1
+$pesquisa_geral = isset($_GET['pesquisa_geral']) && $_GET['pesquisa_geral'] === '1';
+$range = $_GET['range'] ?? ($pesquisa_geral ? 'pesquisa_geral' : 'hoje');
 
 switch ($range) {
     case 'hoje': $data_ini = $data_fim = date('Y-m-d'); break;
