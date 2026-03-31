@@ -146,8 +146,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_diverg']) && $
 }
 
 // ── Filtro de range (padrão = hoje) ──────────────────────────
-// Pesquisa geral apenas se explicitamente marcado com ?pesquisa_geral=1
-$pesquisa_geral = isset($_GET['pesquisa_geral']) && $_GET['pesquisa_geral'] === '1';
+// Pesquisa geral se: explicitamente marcado OU ao visualizar detalhes de um mapa
+$pesquisa_geral = (isset($_GET['pesquisa_geral']) && $_GET['pesquisa_geral'] === '1') || isset($_GET['modal_detalhes']);
 $range = $_GET['range'] ?? ($pesquisa_geral ? 'pesquisa_geral' : 'hoje');
 
 switch ($range) {
@@ -166,8 +166,8 @@ $pag       = max(1,(int)($_GET['p'] ?? 1));
 $por_pag   = 20;
 $offset    = ($pag-1)*$por_pag;
 
-$where  = $pesquisa_geral && $busca ? [] : ['m.data_entrega BETWEEN ? AND ?'];
-$params = $pesquisa_geral && $busca ? [] : [$data_ini, $data_fim];
+$where  = $pesquisa_geral ? [] : ['m.data_entrega BETWEEN ? AND ?'];
+$params = $pesquisa_geral ? [] : [$data_ini, $data_fim];
 if ($rota_f)              { $where[] = "m.rota_id=?";   $params[] = $rota_f; }
 if ($status_f !== 'todos'){ $where[] = "m.status=?";    $params[] = $status_f; }
 if ($busca)               { $where[] = "(m.numero_mapa LIKE ? OR rt.nome LIKE ?)"; $params[] = "%$busca%"; $params[] = "%$busca%"; }
