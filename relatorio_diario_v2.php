@@ -87,10 +87,12 @@ $cortes_em_rota = $cortes_em_rota->fetchAll();
 // Busca todas as mudanças de status registradas
 $status_logs = $pdo->prepare("
     SELECT pl.*, p.numero_pedido, p.cliente_nome, p.status AS status_atual,
-           COALESCE(u.apelido, u.nome, '—') AS oper_nome
+           COALESCE(u.apelido, u.nome, '—') AS oper_nome,
+           COALESCE(uv.apelido, uv.nome, p.vendedor_id, '—') AS vend_nome
     FROM pedido_logs pl
     JOIN pedidos p ON pl.pedido_id = p.id
     LEFT JOIN usuarios u ON pl.usuario_id = u.id
+    LEFT JOIN usuarios uv ON p.vendedor_id = uv.id
     WHERE DATE(pl.created_at) BETWEEN ? AND ?
       AND pl.descricao LIKE '%→%'
     ORDER BY pl.created_at DESC
@@ -197,6 +199,19 @@ foreach ($mapas_dia as $m) {
 }
 $aproveitamento_geral = $capacidade_total > 0 ? round($peso_total_carregado/$capacidade_total*100,1) : null;
 
+// ── DIVERGÊNCIAS CADASTRADAS DO DIA ANTERIOR (D-1) ──
+$mapas_dia_anterior = $pdo->prepare("
+    SELECT
+        SUM(total_entregas) AS entregas,
+        SUM(total_divergencias) AS diverg
+    FROM otif_mapas
+    WHERE data_entrega = ?
+");
+$mapas_dia_anterior->execute([$data_ant]);
+$diverg_anterior = $mapas_dia_anterior->fetch();
+$diverg_d1 = $diverg_anterior['diverg'] ?? 0;
+$entrega_d1 = $diverg_anterior['entregas'] ?? 0;
+
 // ── 6. META DE TONS SEMANAIS (seg-sex) ────────────────────────
 $semana_dados = $pdo->prepare("
     SELECT
@@ -214,21 +229,22 @@ $semana_dados = $semana_dados->fetchAll();
 
 $meta_total_tons = 200;
 $dias_uteis = 5;
-$meta_base_dia = $meta_total_tons / $dias_uteis;
 
-$peso_acumulado = 0;
-$dias_processados = 0;
-$meta_redistribuida = [];
-
+// Calcular realizado de cada dia da semana
+$realizado_por_dia = [];
 foreach ($semana_dados as $dia) {
-    $peso_acumulado += $dia['peso_kg'];
-    $dias_processados++;
+    $realizado_por_dia[$dia['data_entrega']] = round($dia['peso_kg'] / 1000, 2);
 }
 
-$dias_restantes = $dias_uteis - $dias_processados;
-$dias_restantes = max(1, $dias_restantes);
-$peso_restante = $meta_total_tons * 1000 - $peso_acumulado;
-$meta_restante_dia = $peso_restante / $dias_restantes / 1000;
+// Calcular total acumulado até HOJE (inclusive)
+$peso_acumulado = 0;
+$dias_processados = 0;
+for ($i = 0; $i < 5; $i++) {
+    $data_dia = date('Y-m-d', strtotime($sem_ini.' +'.$i.' days'));
+    if ($data_dia > date('Y-m-d')) break; // Para no dia atual
+    $peso_acumulado += $realizado_por_dia[$data_dia] ?? 0;
+    $dias_processados++;
+}
 
 // ── 7. CANCELAMENTOS ─────────────────────────────────────────
 $canc = $pdo->prepare("
@@ -261,8 +277,9 @@ function calcularDataProjetada(string $data_fechamento): string {
     $prox_dia = strtotime('+1 day', $ts);
     $dow = (int)date('N', $prox_dia);
 
+    // Se for sábado (6) ou domingo (7), pula para segunda (adiciona mais 1 ou 2 dias)
     if ($dow === 6) $prox_dia = strtotime('+2 days', $ts);
-    elseif ($dow === 7) $prox_dia = strtotime('+2 days', $ts);
+    elseif ($dow === 7) $prox_dia = strtotime('+1 day', $ts);
 
     global $DIAS_SEMANA_ABREV;
     $dia = date('d/m', $prox_dia);
@@ -308,7 +325,7 @@ if ($exportar) {
 <html lang="pt-br">
 <head>
 <meta charset="UTF-8">
-<title>Relatório Diário <?= $data_fmt ?><?= $exportar !== 'geral' ? ' — '.ucfirst($exportar) : '' ?></title>
+<title>Relatório Expedição <?= $data_fmt ?><?= $exportar !== 'geral' ? ' — '.ucfirst($exportar) : '' ?></title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
     * { font-family: Arial, sans-serif; }
@@ -341,7 +358,7 @@ if ($exportar) {
 </div>
 
 <div style="border-bottom: 4px solid #ea580c; padding-bottom: 12px; margin-bottom: 20px;">
-    <h1 style="font-size: 24px; font-weight: 900; color: #ea580c; margin: 0;"><?= htmlspecialchars($app_name) ?> — Relatório Diário da Expedição v2</h1>
+    <h1 style="font-size: 24px; font-weight: 900; color: #ea580c; margin: 0;"><?= htmlspecialchars($app_name) ?> — Relatório Expedição</h1>
     <p style="color: #6b7280; font-size: 12px; margin: 4px 0 0;"><?= $data_fmt ?> · Gerado em <?= $gerado_em ?> por <?= $gerado_por ?></p>
 </div>
 
@@ -406,7 +423,7 @@ if ($exportar) {
 
 <?php if (!empty($status_logs)): ?>
 <p style="font-weight:700;margin:12px 0 6px;color:#374151;">Histórico de Mudanças de Status</p>
-<table><thead><tr><th>Hora</th><th>Nº Pedido</th><th>Cliente</th><th>Transição de Status</th><th>Responsável</th></tr></thead>
+<table><thead><tr><th>Hora</th><th>Nº Pedido</th><th>Cliente</th><th>Vendedor</th><th>Transição de Status</th><th>Responsável</th></tr></thead>
 <tbody><?php foreach ($status_logs as $log):
     preg_match('/(\w+)\s*→\s*(\w+)/', $log['descricao'], $match);
     $de = $match[1] ?? '?';
@@ -415,7 +432,13 @@ if ($exportar) {
 <tr><td><?= date('H:i', strtotime($log['created_at'])) ?></td>
     <td><strong>#<?= htmlspecialchars($log['numero_pedido']) ?></strong></td>
     <td><?= htmlspecialchars($log['cliente_nome']) ?></td>
-    <td style="font-size:11px"><?= htmlspecialchars($de) ?> → <?= htmlspecialchars($para) ?></td>
+    <td style="font-size:11px"><?= htmlspecialchars($log['vend_nome']) ?></td>
+    <td style="font-size:11px"><?php
+        // Usar getStatusTag para formatar os status
+        $de_tag = getStatusTag($de);
+        $para_tag = getStatusTag($para);
+        echo strip_tags($de_tag) . ' → ' . strip_tags($para_tag);
+    ?></td>
     <td><?= htmlspecialchars($log['oper_nome']) ?></td>
 </tr><?php endforeach; ?></tbody></table>
 <?php else: ?><p style="color:#9ca3af;font-style:italic">Nenhuma mudança de status registrada.</p><?php endif; ?>
@@ -442,6 +465,9 @@ if ($exportar) {
     <div class="kpi"><span class="kpi-val" style="color:#dc2626"><?= $total_diverg ?></span><span class="kpi-lbl">Divergências</span></div>
     <?php $cor_otif = $otif_pct_dia >= 95 ? '#16a34a' : ($otif_pct_dia >= 85 ? '#d97706' : '#dc2626'); ?>
     <div class="kpi"><span class="kpi-val" style="color:<?= $cor_otif ?>"><?= $otif_pct_dia ?>%</span><span class="kpi-lbl">% OTIF</span></div>
+    <?php if ($diverg_d1 > 0): ?>
+    <div class="kpi"><span class="kpi-val" style="color:#f97316"><?= $diverg_d1 ?></span><span class="kpi-lbl">Diverg. D-1</span></div>
+    <?php endif; ?>
     <?php if ($peso_total_carregado > 0): ?>
     <div class="kpi"><span class="kpi-val" style="color:#2563eb"><?= number_format($peso_total_carregado/1000, 2, ',', '.') ?>t</span><span class="kpi-lbl">Peso Total</span></div>
     <?php endif; ?>
@@ -487,45 +513,50 @@ if ($exportar) {
 
 <p style="font-weight:700;margin:20px 0 8px;color:#374151;">📊 Meta de Tons Semanais (Seg-Sex)</p>
 <table>
-<thead><tr><th>Dia</th><th>Meta Base</th><th>Realizado (t)</th><th>Meta Restante/Dia (t)</th></tr></thead>
+<thead><tr><th>Dia</th><th>Meta/Dia (T)</th><th>Realizado (T)</th><th>Meta Acumulada (T)</th></tr></thead>
 <tbody>
 <?php
 $dias_nomes = ['Monday'=>'Seg', 'Tuesday'=>'Ter', 'Wednesday'=>'Qua', 'Thursday'=>'Qui', 'Friday'=>'Sex'];
+
 for ($i = 0; $i < 5; $i++) {
     $data_dia = date('Y-m-d', strtotime($sem_ini.' +'.$i.' days'));
     $dia_nome = $dias_nomes[date('l', strtotime($data_dia))];
-    $realizado = 0;
-    foreach ($semana_dados as $s) {
-        if ($s['data_entrega'] === $data_dia) {
-            $realizado = round($s['peso_kg'] / 1000, 2);
-            break;
-        }
+
+    $realizado = $realizado_por_dia[$data_dia] ?? 0;
+
+    // Calcular acumulado ATÉ O DIA ANTERIOR
+    $acumulado_anterior = 0;
+    for ($j = 0; $j < $i; $j++) {
+        $data_anterior = date('Y-m-d', strtotime($sem_ini.' +'.$j.' days'));
+        $acumulado_anterior += $realizado_por_dia[$data_anterior] ?? 0;
     }
-    $meta_dia = ($dias_processados >= $i + 1) ? $meta_base_dia : max(0, $meta_restante_dia);
+
+    // Meta do dia = (200 - acumulado_anterior) / dias_restantes_a_partir_deste_dia
+    $dias_restantes_deste = $dias_uteis - $i;
+    $meta_dia = ($meta_total_tons - $acumulado_anterior) / $dias_restantes_deste;
+    $meta_acumulada = $meta_total_tons - $acumulado_anterior;
 ?>
 <tr>
     <td><?= $dia_nome ?> (<?= date('d/m', strtotime($data_dia)) ?>)</td>
-    <td style="text-align:center;font-weight:700"><?= number_format($meta_base_dia, 2, ',', '.') ?></td>
-    <td style="text-align:center;font-weight:700;color:#2563eb"><?= number_format($realizado, 2, ',', '.') ?></td>
     <td style="text-align:center;font-weight:700"><?= number_format($meta_dia, 2, ',', '.') ?></td>
+    <td style="text-align:center;font-weight:700;color:#2563eb"><?= number_format($realizado, 2, ',', '.') ?></td>
+    <td style="text-align:center;font-weight:700"><?= number_format($meta_acumulada, 2, ',', '.') ?></td>
 </tr>
 <?php } ?>
 </tbody>
 <tfoot><tr style="background:#1f2937;color:white;font-weight:700">
     <td>TOTAL SEMANA</td>
-    <td style="text-align:center"><?= number_format($meta_total_tons, 2, ',', '.') ?></td>
-    <td style="text-align:center;color:#16a34a"><?= number_format($peso_acumulado / 1000, 2, ',', '.') ?></td>
-    <td></td>
+    <td style="text-align:center"><?= number_format($meta_total_tons, 2, ',', '.') ?> T</td>
+    <td style="text-align:center;color:#16a34a"><?= number_format($peso_acumulado, 2, ',', '.') ?> T</td>
+    <td style="text-align:center;color:#f97316"><strong><?= number_format(max(0, $meta_total_tons - $peso_acumulado), 2, ',', '.') ?> T Restante</strong></td>
 </tr></tfoot>
 </table>
 <?php if ($exportar === 'geral'): ?><div class="page-break"></div><?php endif; ?>
 <?php endif; ?>
 
 <?php if ($exportar === 'cancelamentos' || $exportar === 'geral'): ?>
-<p class="sec-title">🚫 Cancelamentos e Devoluções</p>
+<p class="sec-title">🚫 Devoluções</p>
 <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
-    <div class="kpi"><span class="kpi-val" style="color:#6b7280"><?= $cnt_canc['total'] ?></span><span class="kpi-lbl">Total</span></div>
-    <div class="kpi"><span class="kpi-val" style="color:#dc2626"><?= $cnt_canc['cancelamentos'] ?></span><span class="kpi-lbl">Cancelamentos</span></div>
     <div class="kpi"><span class="kpi-val" style="color:#2563eb"><?= $cnt_canc['devolucoes'] ?></span><span class="kpi-lbl">Devoluções</span></div>
     <div class="kpi"><span class="kpi-val" style="color:#d97706"><?= $cnt_canc['aguardando'] ?></span><span class="kpi-lbl">Aguardando</span></div>
     <div class="kpi"><span class="kpi-val" style="color:#16a34a"><?= $cnt_canc['finalizados'] ?></span><span class="kpi-lbl">Finalizados</span></div>
@@ -535,9 +566,11 @@ for ($i = 0; $i < 5; $i++) {
 </div>
 <?php if (!empty($canc_rows)): ?>
 <table><thead><tr><th>Hora</th><th>Tipo</th><th>Status</th><th>Nº Pedido</th><th>Cliente</th><th>Vendedor</th><th>Valor</th></tr></thead>
-<tbody><?php foreach ($canc_rows as $cr):
-    $tipo_map = ['cancelamento'=>['Cancelamento','#dc2626'],'devolucao_total'=>['Dev. Total','#2563eb'],'devolucao_parcial'=>['Dev. Parcial','#7c3aed']];
-    $st_map2  = ['aguardando_liberacao'=>['Aguardando','#d97706'],'aprovado'=>['Aprovado','#2563eb'],'cancelado'=>['Cancelado','#dc2626'],'devolvido'=>['Devolvido','#16a34a'],'rejeitado'=>['Rejeitado','#6b7280']];
+<tbody><?php
+$tipo_map = ['devolucao_total'=>['Dev. Total','#2563eb'],'devolucao_parcial'=>['Dev. Parcial','#7c3aed']];
+$st_map2  = ['aguardando_liberacao'=>['Aguardando','#d97706'],'aprovado'=>['Aprovado','#2563eb'],'devolvido'=>['Devolvido','#16a34a'],'rejeitado'=>['Rejeitado','#6b7280']];
+foreach ($canc_rows as $cr):
+    if ($cr['tipo'] === 'cancelamento') continue; // pula cancelamentos
     [$tp_lbl,$tp_cor] = $tipo_map[$cr['tipo']] ?? [$cr['tipo'],'#6b7280'];
     [$st_lbl,$st_cor] = $st_map2[$cr['status']] ?? [$cr['status'],'#6b7280'];
 ?>
@@ -551,11 +584,11 @@ for ($i = 0; $i < 5; $i++) {
     <td><?= $cr['valor_pedido']>0 ? 'R$ '.number_format($cr['valor_pedido'],2,',','.') : '—' ?></td>
 </tr>
 <?php endforeach; ?></tbody></table>
-<?php else: ?><p style="color:#9ca3af;font-style:italic">Nenhum registro neste dia.</p><?php endif; ?>
+<?php else: ?><p style="color:#9ca3af;font-style:italic">Nenhuma devolução neste dia.</p><?php endif; ?>
 <?php endif; ?>
 
 <div style="margin-top:32px;padding-top:12px;border-top:1px solid #e5e7eb;text-align:center;color:#9ca3af;font-size:11px;">
-    <?= htmlspecialchars($app_name) ?> · Relatório Diário da Expedição v2 · <?= $data_fmt ?> · <?= $gerado_em ?>
+    <?= htmlspecialchars($app_name) ?> · Relatório Expedição · <?= $data_fmt ?> · <?= $gerado_em ?>
 </div>
 </body></html>
 <?php exit; }
@@ -570,7 +603,7 @@ include 'includes/header.php'; ?>
 <div class="flex flex-wrap justify-between items-center gap-3 mb-5">
     <div class="flex items-center gap-3">
         <h1 class="text-xl font-black text-[var(--primary)] flex items-center gap-2">
-            <i class="fas fa-clipboard-list"></i> Relatório Diário da Expedição v2
+            <i class="fas fa-clipboard-list"></i> Relatório Expedição
         </h1>
         <?php if ($is_hoje): ?>
         <span class="bg-green-700/40 text-green-400 text-xs px-3 py-1 rounded-full font-bold border border-green-700">HOJE</span>
@@ -611,14 +644,12 @@ include 'includes/header.php'; ?>
             </select>
 
             <?php if ($periodo_tipo === 'dia'): ?>
-            <input type="hidden" name="periodo" value="dia">
             <input type="date" name="data" value="<?= $data_sel ?>"
                    class="bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-sm focus:border-[var(--primary)] focus:outline-none">
             <button type="submit" class="btn-primary px-4 py-2 rounded-lg text-sm font-bold">
                 <i class="fas fa-search"></i>
             </button>
             <?php elseif ($periodo_tipo === 'semana'): ?>
-            <input type="hidden" name="periodo" value="semana">
             <input type="date" name="data" value="<?= $data_sel ?>"
                    class="bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-sm focus:border-[var(--primary)] focus:outline-none">
             <button type="submit" class="btn-primary px-4 py-2 rounded-lg text-sm font-bold">
@@ -626,7 +657,6 @@ include 'includes/header.php'; ?>
             </button>
             <span class="text-gray-400 text-sm">Semana de <?= date('d/m', strtotime($data_range_ini)) ?> a <?= date('d/m', strtotime($data_range_fim)) ?></span>
             <?php else: ?>
-            <input type="hidden" name="periodo" value="mes">
             <input type="month" name="data" value="<?= date('Y-m', strtotime($data_sel)) ?>"
                    class="bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-sm focus:border-[var(--primary)] focus:outline-none">
             <button type="submit" class="btn-primary px-4 py-2 rounded-lg text-sm font-bold">
@@ -786,7 +816,7 @@ include 'includes/header.php'; ?>
             <h3 class="text-sm font-bold text-gray-300 mb-2"><i class="fas fa-history mr-1 text-[var(--primary)]"></i>Histórico de Mudanças de Status (<?= count($status_logs) ?>)</h3>
             <div class="overflow-x-auto"><table class="w-full text-sm">
                 <thead class="bg-gray-700/60 text-xs text-gray-400">
-                    <tr><th class="p-2.5 text-left">Hora</th><th class="p-2.5 text-left">Pedido</th><th class="p-2.5 text-left">Cliente</th><th class="p-2.5 text-left">Transição</th><th class="p-2.5 text-left">Responsável</th></tr>
+                    <tr><th class="p-2.5 text-left">Hora</th><th class="p-2.5 text-left">Pedido</th><th class="p-2.5 text-left">Cliente</th><th class="p-2.5 text-left">Vendedor</th><th class="p-2.5 text-left">Transição</th><th class="p-2.5 text-left">Responsável</th></tr>
                 </thead>
                 <tbody class="divide-y divide-gray-700">
                 <?php foreach ($status_logs as $log):
@@ -798,7 +828,8 @@ include 'includes/header.php'; ?>
                     <td class="p-2.5 text-gray-400 text-xs"><?= date('H:i', strtotime($log['created_at'])) ?></td>
                     <td class="p-2.5 font-bold"><a href="detalhes_pedido.php?id=<?= $log['pedido_id'] ?>" class="text-blue-400 hover:underline">#<?= htmlspecialchars($log['numero_pedido']) ?></a></td>
                     <td class="p-2.5 text-sm"><?= htmlspecialchars($log['cliente_nome']) ?></td>
-                    <td class="p-2.5 text-xs text-purple-400"><?= htmlspecialchars($de) ?> → <?= htmlspecialchars($para) ?></td>
+                    <td class="p-2.5 text-xs text-gray-400"><?= htmlspecialchars($log['vend_nome']) ?></td>
+                    <td class="p-2.5 text-xs"><?= getStatusTag($de) ?> <span class="text-gray-400">→</span> <?= getStatusTag($para) ?></td>
                     <td class="p-2.5 text-xs text-gray-400"><?= htmlspecialchars($log['oper_nome']) ?></td>
                 </tr>
                 <?php endforeach; ?>
@@ -811,7 +842,7 @@ include 'includes/header.php'; ?>
 
         <?php if (!empty($pedidos_em_rota_hoje)): ?>
         <div>
-            <h3 class="text-sm font-bold text-gray-300 mb-2"><i class="fas fa-calendar-day mr-1 text-[var(--primary)]"></i>Pedidos em Rota - Data Projetada de Entrega (<?= count($pedidos_em_rota_hoje) ?>)</h3>
+            <h3 class="text-sm font-bold text-gray-300 mb-2"><i class="fas fa-calendar-day mr-1 text-[var(--primary)]"></i>Pedidos em Rota - Data Projetada de Entrega: Amanhã (<?= count($pedidos_em_rota_hoje) ?>)</h3>
             <div class="overflow-x-auto"><table class="w-full text-sm">
                 <thead class="bg-gray-700/60 text-xs text-gray-400">
                     <tr><th class="p-2.5 text-left">Nº Pedido</th><th class="p-2.5 text-left">Cliente</th><th class="p-2.5 text-left">Rota</th><th class="p-2.5 text-left">Vendedor</th><th class="p-2.5 text-center">Entrega Projetada</th></tr>
@@ -824,36 +855,6 @@ include 'includes/header.php'; ?>
                     <td class="p-2.5 text-xs text-gray-400"><?= htmlspecialchars($p['rota_nome'] ?? '—') ?></td>
                     <td class="p-2.5 text-xs text-gray-400"><?= htmlspecialchars($p['vend_nome']) ?></td>
                     <td class="p-2.5 text-center"><span class="text-xs font-bold px-2 py-0.5 rounded-full bg-green-600 text-white"><?= calcularDataProjetada($p['data_fechamento']) ?></span></td>
-                </tr>
-                <?php endforeach; ?>
-                </tbody>
-            </table></div>
-        </div>
-        <?php endif; ?>
-
-        <?php if (!empty($pedidos_hoje)): ?>
-        <div>
-            <h3 class="text-sm font-bold text-gray-300 mb-2"><i class="fas fa-calendar-day mr-1 text-[var(--primary)]"></i>Entregas Previstas para <?= $data_fmt ?> (<?= count($pedidos_hoje) ?>)</h3>
-            <div class="overflow-x-auto"><table class="w-full text-sm">
-                <thead class="bg-gray-700/60 text-xs text-gray-400">
-                    <tr><th class="p-2.5 text-left">Nº Pedido</th><th class="p-2.5 text-left">Cliente</th><th class="p-2.5 text-left">Rota</th><th class="p-2.5 text-left">Vendedor</th><th class="p-2.5 text-center">Status</th></tr>
-                </thead>
-                <tbody class="divide-y divide-gray-700">
-                <?php foreach ($pedidos_hoje as $p):
-                    $st_map = [
-                        'agendado_vendedor'  => ['Ag. Vendedor', 'bg-yellow-600'],
-                        'agendado_expedicao' => ['Ag. Exped.',   'bg-blue-600'],
-                        'em_rota'            => ['Em Rota',      'bg-purple-600'],
-                        'entregue'           => ['Entregue',     'bg-green-600'],
-                    ];
-                    [$st_lbl, $st_cls] = $st_map[$p['status']] ?? [$p['status'], 'bg-gray-600'];
-                ?>
-                <tr class="hover:bg-gray-700/30">
-                    <td class="p-2.5 font-bold"><a href="detalhes_pedido.php?id=<?= $p['id'] ?>" class="text-blue-400 hover:underline">#<?= htmlspecialchars($p['numero_pedido']) ?></a></td>
-                    <td class="p-2.5"><?= htmlspecialchars($p['cliente_nome']) ?></td>
-                    <td class="p-2.5 text-xs text-gray-400"><?= htmlspecialchars($p['rota_nome'] ?? '—') ?></td>
-                    <td class="p-2.5 text-xs text-gray-400"><?= htmlspecialchars($p['vend_nome']) ?></td>
-                    <td class="p-2.5 text-center"><span class="text-xs font-bold px-2 py-0.5 rounded-full <?= $st_cls ?> text-white"><?= $st_lbl ?></span></td>
                 </tr>
                 <?php endforeach; ?>
                 </tbody>
@@ -881,6 +882,8 @@ include 'includes/header.php'; ?>
                 ['Divergências',$total_diverg,   'text-red-400',        'fa-triangle-exclamation'],
                 ['% OTIF',      $otif_pct_dia.'%',$cor_otif_cls,        'fa-chart-line'],
             ];
+            if ($diverg_d1 > 0)
+                $kpis_otif[] = ['Diverg. D-1', $diverg_d1, 'text-orange-400', 'fa-history'];
             if ($peso_total_carregado > 0)
                 $kpis_otif[] = ['Peso Total', number_format($peso_total_carregado/1000,2,',','.').'t', 'text-blue-400', 'fa-weight-hanging'];
             if ($aproveitamento_geral !== null) {
@@ -975,33 +978,40 @@ include 'includes/header.php'; ?>
                     <tbody class="divide-y divide-gray-700">
                     <?php
                     $dias_nomes = ['Monday'=>'Seg', 'Tuesday'=>'Ter', 'Wednesday'=>'Qua', 'Thursday'=>'Qui', 'Friday'=>'Sex'];
+
                     for ($i = 0; $i < 5; $i++) {
                         $data_dia = date('Y-m-d', strtotime($sem_ini.' +'.$i.' days'));
                         $dia_nome = $dias_nomes[date('l', strtotime($data_dia))];
-                        $realizado = 0;
-                        foreach ($semana_dados as $s) {
-                            if ($s['data_entrega'] === $data_dia) {
-                                $realizado = round($s['peso_kg'] / 1000, 2);
-                                break;
-                            }
+
+                        $realizado = $realizado_por_dia[$data_dia] ?? 0;
+
+                        // Calcular acumulado ATÉ O DIA ANTERIOR (não incluindo hoje)
+                        $acumulado_anterior = 0;
+                        for ($j = 0; $j < $i; $j++) {
+                            $data_anterior = date('Y-m-d', strtotime($sem_ini.' +'.$j.' days'));
+                            $acumulado_anterior += $realizado_por_dia[$data_anterior] ?? 0;
                         }
-                        $meta_dia = ($dias_processados >= $i + 1) ? $meta_base_dia : max(0, $meta_restante_dia);
+
+                        // Meta do dia = (200 - acumulado_anterior) / dias_restantes_a_partir_deste_dia
+                        $dias_restantes_deste = $dias_uteis - $i;
+                        $meta_dia = ($meta_total_tons - $acumulado_anterior) / $dias_restantes_deste;
+
                         $status_cor = $realizado >= $meta_dia ? 'text-green-400' : 'text-yellow-400';
                     ?>
                     <tr class="hover:bg-gray-700/30">
                         <td class="p-2.5 font-bold"><?= $dia_nome ?> (<?= date('d/m', strtotime($data_dia)) ?>)</td>
-                        <td class="p-2.5 text-center font-semibold"><?= number_format($meta_base_dia, 2, ',', '.') ?></td>
+                        <td class="p-2.5 text-center font-semibold"><?= number_format($meta_dia, 2, ',', '.') ?></td>
                         <td class="p-2.5 text-center font-bold <?= $status_cor ?>"><?= number_format($realizado, 2, ',', '.') ?></td>
-                        <td class="p-2.5 text-center font-semibold"><?= number_format(max(0, $meta_dia), 2, ',', '.') ?></td>
+                        <td class="p-2.5 text-center font-semibold" title="Meta acumulada: você pode carregar neste e nos próximos dias"><?= number_format(max(0, $meta_total_tons - $acumulado_anterior), 2, ',', '.') ?></td>
                     </tr>
                     <?php } ?>
                     </tbody>
                     <tfoot class="bg-gray-700/60 font-bold">
                         <tr>
                             <td class="p-2.5">TOTAL SEMANA</td>
-                            <td class="p-2.5 text-center text-blue-400"><?= number_format($meta_total_tons, 2, ',', '.') ?></td>
-                            <td class="p-2.5 text-center text-green-400"><?= number_format($peso_acumulado / 1000, 2, ',', '.') ?></td>
-                            <td></td>
+                            <td class="p-2.5 text-center text-blue-400"><?= number_format($meta_total_tons, 2, ',', '.') ?> T</td>
+                            <td class="p-2.5 text-center text-green-400"><?= number_format($peso_acumulado, 2, ',', '.') ?> T</td>
+                            <td class="p-2.5 text-center text-orange-400 font-bold"><span title="Tons faltando para atingir meta de 200T semanais"><?= number_format(max(0, $meta_total_tons - $peso_acumulado), 2, ',', '.') ?> T Restante</span></td>
                         </tr>
                     </tfoot>
                 </table>
@@ -1012,7 +1022,7 @@ include 'includes/header.php'; ?>
 
 <div class="bg-gray-800 border border-gray-700 rounded-2xl overflow-hidden mb-6">
     <div class="px-5 py-4 border-b border-gray-700 flex justify-between items-center">
-        <h2 class="font-bold text-lg flex items-center gap-2"><i class="fas fa-ban text-red-400"></i> Cancelamentos e Devoluções</h2>
+        <h2 class="font-bold text-lg flex items-center gap-2"><i class="fas fa-ban text-red-400"></i> Devoluções</h2>
         <a href="?data=<?= $data_sel ?>&pdf=cancelamentos" target="_blank"
            class="text-xs bg-red-800 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg font-bold transition flex items-center gap-1">
             <i class="fas fa-file-pdf"></i> PDF
@@ -1021,8 +1031,7 @@ include 'includes/header.php'; ?>
     <div class="p-5">
         <div class="grid grid-cols-3 sm:grid-cols-6 gap-3 mb-5">
             <?php foreach ([
-                ['Total',         $cnt_canc['total'],           'text-white',     'fa-list'],
-                ['Cancelamentos', $cnt_canc['cancelamentos'],   'text-red-400',   'fa-ban'],
+                ['Total',         $cnt_canc['devolucoes'],      'text-white',     'fa-list'],
                 ['Devoluções',    $cnt_canc['devolucoes'],      'text-blue-400',  'fa-rotate-left'],
                 ['Aguardando',    $cnt_canc['aguardando'],      'text-yellow-400','fa-clock'],
                 ['Finalizados',   $cnt_canc['finalizados'],     'text-green-400', 'fa-check-double'],
@@ -1043,9 +1052,11 @@ include 'includes/header.php'; ?>
                     <tr><th class="p-2.5 text-left">Hora</th><th class="p-2.5 text-left">Tipo</th><th class="p-2.5 text-left">Status</th><th class="p-2.5 text-left">Nº Pedido</th><th class="p-2.5 text-left">Cliente</th><th class="p-2.5 text-left">Vendedor</th><th class="p-2.5 text-right">Valor</th></tr>
                 </thead>
                 <tbody class="divide-y divide-gray-700">
-                <?php foreach ($canc_rows as $cr):
-                    $tipo_m = ['cancelamento'=>['Cancelamento','bg-red-700'],'devolucao_total'=>['Dev. Total','bg-blue-700'],'devolucao_parcial'=>['Dev. Parcial','bg-purple-700']];
-                    $st_m   = ['aguardando_liberacao'=>['Aguardando','bg-yellow-600'],'aprovado'=>['Aprovado','bg-blue-600'],'cancelado'=>['Cancelado','bg-red-600'],'devolvido'=>['Devolvido','bg-green-600'],'rejeitado'=>['Rejeitado','bg-gray-600']];
+                <?php
+                $tipo_m = ['devolucao_total'=>['Dev. Total','bg-blue-700'],'devolucao_parcial'=>['Dev. Parcial','bg-purple-700']];
+                $st_m   = ['aguardando_liberacao'=>['Aguardando','bg-yellow-600'],'aprovado'=>['Aprovado','bg-blue-600'],'devolvido'=>['Devolvido','bg-green-600'],'rejeitado'=>['Rejeitado','bg-gray-600']];
+                foreach ($canc_rows as $cr):
+                    if ($cr['tipo'] === 'cancelamento') continue; // pula cancelamentos
                     [$tp_lbl,$tp_cls] = $tipo_m[$cr['tipo']] ?? [$cr['tipo'],'bg-gray-700'];
                     [$st_lbl,$st_cls] = $st_m[$cr['status']] ?? [$cr['status'],'bg-gray-600'];
                 ?>
@@ -1063,7 +1074,7 @@ include 'includes/header.php'; ?>
             </table>
         </div>
         <?php else: ?>
-        <p class="text-gray-600 text-sm italic text-center py-6">Nenhum cancelamento ou devolução registrado neste dia.</p>
+        <p class="text-gray-600 text-sm italic text-center py-6">Nenhuma devolução registrada neste dia.</p>
         <?php endif; ?>
     </div>
 </div>

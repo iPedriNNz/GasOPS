@@ -47,6 +47,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $role === 'gestor') {
 
 if ($role === 'admin' && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['excluir_pedido'])) {
     // Registrar log antes de excluir
+    $pdo->prepare("INSERT INTO pedido_logs (pedido_id, usuario_id, descricao) VALUES (?, ?, ?)")
+        ->execute([$id, $_SESSION['user_id'], "Pedido excluído pelo admin"]);
+
     $pdo->prepare("DELETE FROM pedidos WHERE id = ?")->execute([$id]);
     $_SESSION['toast'] = ['msg' => 'Pedido excluído com sucesso.', 'type' => 'info'];
     header('Location: ' . $return_url); exit;

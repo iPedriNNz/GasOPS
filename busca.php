@@ -12,6 +12,7 @@ $uid  = $_SESSION['user_id'];
 $pedidos = [];
 $cancelamentos = [];
 $devolucoes = [];
+$mapas = [];
 
 if (strlen($q) >= 2) {
     // Busca pedidos
@@ -76,6 +77,20 @@ if (strlen($q) >= 2) {
         $stmtc->execute(["%$q%", "%$q%"]);
         $cortes = $stmtc->fetchAll();
     } catch (Exception $e) { $cortes = []; }
+
+    // Busca OTIF/Mapas
+    try {
+        $stmt_mapas = $pdo->prepare("
+            SELECT om.*, r.nome AS rota_nome, mo.nome AS motorista_nome
+            FROM otif_mapas om
+            LEFT JOIN rotas r ON om.rota_id = r.id
+            LEFT JOIN motoristas mo ON om.motorista_id = mo.id
+            WHERE (om.numero_mapa LIKE ? OR mo.nome LIKE ? OR r.nome LIKE ?)
+            ORDER BY om.data_entrega DESC LIMIT 15
+        ");
+        $stmt_mapas->execute(["%$q%", "%$q%", "%$q%"]);
+        $mapas = $stmt_mapas->fetchAll();
+    } catch (Exception $e) { $mapas = []; }
 }
 
 $tipo_labels   = ['cancelamento'=>'Cancelamento','devolucao_total'=>'Dev. Total','devolucao_parcial'=>'Dev. Parcial','edicao_pedido'=>'Edição Pedido'];
@@ -90,7 +105,7 @@ $status_cls    = ['agendado_vendedor'=>'bg-yellow-600','agendado_expedicao'=>'bg
         <div class="relative">
             <i class="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"></i>
             <input type="text" name="q" value="<?= htmlspecialchars($q) ?>"
-                   autofocus placeholder="Buscar pedidos, cancelamentos, clientes, vendedores..."
+                   autofocus placeholder="Buscar pedidos, cancelamentos, clientes, vendedores, mapas..."
                    class="w-full pl-12 pr-4 py-4 bg-gray-800 border border-gray-700 rounded-2xl text-lg focus:border-[var(--primary)] focus:outline-none">
         </div>
     </form>
@@ -99,7 +114,7 @@ $status_cls    = ['agendado_vendedor'=>'bg-yellow-600','agendado_expedicao'=>'bg
         <p class="text-gray-400 text-center">Digite ao menos 2 caracteres.</p>
     <?php elseif ($q): ?>
         <p class="text-gray-400 text-sm mb-6">
-            <?= count($pedidos) + count($cancelamentos) + count($devolucoes) + count($cortes) ?> resultado(s) para
+            <?= count($pedidos) + count($cancelamentos) + count($devolucoes) + count($cortes) + count($mapas) ?> resultado(s) para
             "<strong class="text-white"><?= htmlspecialchars($q) ?></strong>"
         </p>
 
@@ -232,7 +247,51 @@ $status_cls    = ['agendado_vendedor'=>'bg-yellow-600','agendado_expedicao'=>'bg
         </div>
 <?php endif; ?>
 
-<?php if (empty($pedidos) && empty($cancelamentos) && empty($devolucoes) && empty($cortes)): ?>
+        <!-- OTIF/Mapas -->
+        <?php if (!empty($mapas)): ?>
+        <h2 class="text-base font-bold text-gray-300 mb-3 flex items-center gap-2 mt-6">
+            <i class="fas fa-chart-line text-green-400"></i> OTIF - Mapas (<?= count($mapas) ?>)
+        </h2>
+        <div class="space-y-2">
+        <?php foreach ($mapas as $m):
+            $otif_pct = !empty($m['total_entregas']) && $m['total_entregas'] > 0
+                ? round((($m['total_entregas'] - ($m['total_divergencias'] ?? 0)) / $m['total_entregas']) * 100, 1)
+                : 0;
+            $otif_color = $otif_pct >= 95 ? 'text-green-400' : ($otif_pct >= 80 ? 'text-yellow-400' : 'text-red-400');
+            $status_display = ucfirst(str_replace('_', ' ', $m['status'] ?? 'pendente'));
+            $status_color = $m['status'] === 'finalizado' ? 'bg-green-700' : 'bg-blue-700';
+        ?>
+        <a href="/otif.php?modal_detalhes=<?= $m['id'] ?>"
+           class="block bg-gray-800 border border-gray-700 hover:border-green-600 rounded-xl p-4 transition">
+            <div class="flex justify-between items-start gap-3">
+                <div>
+                    <p class="font-bold text-sm">
+                        <span class="text-green-400 text-xs font-bold mr-2">[Mapa #<?= htmlspecialchars($m['numero_mapa']) ?>]</span>
+                        <?= htmlspecialchars($m['rota_nome'] ?? '—') ?>
+                    </p>
+                    <p class="text-gray-500 text-xs mt-1">
+                        <i class="fas fa-user mr-1"></i><?= htmlspecialchars($m['motorista_nome'] ?? '—') ?> —
+                        <i class="fas fa-weight mr-1"></i><?= number_format($m['peso_total_kg'] ?? 0, 0, ',', '.') ?> kg
+                    </p>
+                    <p class="text-gray-500 text-xs mt-0.5">
+                        <i class="fas fa-calendar mr-1"></i><?= $m['data_entrega'] ? date('d/m/Y', strtotime($m['data_entrega'])) : '—' ?>
+                    </p>
+                </div>
+                <div class="text-right">
+                    <span class="text-xs font-bold px-2 py-1 rounded-full <?= $status_color ?> text-white block mb-2">
+                        <?= $status_display ?>
+                    </span>
+                    <span class="text-sm font-bold <?= $otif_color ?>">
+                        OTIF: <?= $otif_pct ?>%
+                    </span>
+                </div>
+            </div>
+        </a>
+        <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
+
+<?php if (empty($pedidos) && empty($cancelamentos) && empty($devolucoes) && empty($cortes) && empty($mapas)): ?>
             <div class="bg-gray-800 border border-gray-700 rounded-2xl p-16 text-center">
                 <i class="fas fa-magnifying-glass text-5xl text-gray-600 mb-4"></i>
                 <p class="text-gray-400">Nenhum resultado encontrado para "<strong><?= htmlspecialchars($q) ?></strong>".</p>

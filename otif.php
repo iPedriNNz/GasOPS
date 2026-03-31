@@ -145,8 +145,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_diverg']) && $
     header('Location: otif.php'); exit;
 }
 
-// ── Filtro de range (padrão = hoje) ──────────────────────────
-$range = $_GET['range'] ?? 'hoje';
+// ── Filtro de range (padrão = pesquisa geral) ────────────────
+// Se vem da busca (query string vazia) ou não especificou range, usa pesquisa geral
+$tem_query_string = !empty($_SERVER['QUERY_STRING']);
+$range = $_GET['range'] ?? (!$tem_query_string ? 'pesquisa_geral' : 'hoje');
+$pesquisa_geral = isset($_GET['pesquisa_geral']) && $_GET['pesquisa_geral'] === '1' || $range === 'pesquisa_geral';
+
 switch ($range) {
     case 'hoje': $data_ini = $data_fim = date('Y-m-d'); break;
     case '7d':   $data_ini = date('Y-m-d', strtotime('-6 days')); $data_fim = date('Y-m-d'); break;
@@ -163,8 +167,8 @@ $pag       = max(1,(int)($_GET['p'] ?? 1));
 $por_pag   = 20;
 $offset    = ($pag-1)*$por_pag;
 
-$where  = ['m.data_entrega BETWEEN ? AND ?'];
-$params = [$data_ini, $data_fim];
+$where  = $pesquisa_geral && $busca ? [] : ['m.data_entrega BETWEEN ? AND ?'];
+$params = $pesquisa_geral && $busca ? [] : [$data_ini, $data_fim];
 if ($rota_f)              { $where[] = "m.rota_id=?";   $params[] = $rota_f; }
 if ($status_f !== 'todos'){ $where[] = "m.status=?";    $params[] = $status_f; }
 if ($busca)               { $where[] = "(m.numero_mapa LIKE ? OR rt.nome LIKE ?)"; $params[] = "%$busca%"; $params[] = "%$busca%"; }
@@ -228,8 +232,37 @@ if (isset($_GET['divergencias']) && is_numeric($_GET['divergencias'])) {
     }
 }
 
+// Modal: Detalhes do Mapa
+$mapa_detalhes = null; $pedidos_detalhes = []; $divergencias_detalhes = []; $historico_detalhes = [];
+if (isset($_GET['modal_detalhes']) && is_numeric($_GET['modal_detalhes'])) {
+    $mid = (int)$_GET['modal_detalhes'];
+    $st = $pdo->prepare("SELECT m.*,rt.nome AS rota_nome,mt.nome AS motorista_nome,mt.placa,u.nome AS criador_nome
+        FROM otif_mapas m
+        LEFT JOIN rotas rt ON m.rota_id=rt.id
+        LEFT JOIN motoristas mt ON m.motorista_id=mt.id
+        LEFT JOIN usuarios u ON m.usuario_id=u.id
+        WHERE m.id=?");
+    $st->execute([$mid]); $mapa_detalhes = $st->fetch();
+
+    if ($mapa_detalhes) {
+        // Pedidos do mapa
+        $pe = $pdo->prepare("SELECT * FROM otif_mapa_pedidos WHERE mapa_id=? ORDER BY id");
+        $pe->execute([$mid]); $pedidos_detalhes = $pe->fetchAll();
+
+        // Divergências
+        $pd = $pdo->prepare("SELECT od.*, om.nome AS motivo_nome FROM otif_mapa_divergencias od
+            LEFT JOIN otif_motivos_divergencia om ON od.motivo_id=om.id
+            WHERE od.mapa_id=?");
+        $pd->execute([$mid]); $divergencias_detalhes = $pd->fetchAll();
+
+        // Histórico do mapa
+        $ph = $pdo->prepare("SELECT * FROM audit_log WHERE tabela='otif_mapas' AND registro_id=? ORDER BY data DESC LIMIT 50");
+        $ph->execute([$mid]); $historico_detalhes = $ph->fetchAll();
+    }
+}
+
 // Query string base para paginação
-$qs_base = http_build_query(array_filter(['range'=>$range,'ini'=>($_GET['ini']??''),'fim'=>($_GET['fim']??''),'rota'=>$rota_f?:null,'status'=>$status_f!=='todos'?$status_f:null,'q'=>$busca?:null]));
+$qs_base = http_build_query(array_filter(['range'=>$range,'ini'=>($_GET['ini']??''),'fim'=>($_GET['fim']??''),'rota'=>$rota_f?:null,'status'=>$status_f!=='todos'?$status_f:null,'q'=>$busca?:null,'pesquisa_geral'=>$pesquisa_geral?'1':null]));
 
 include 'includes/header.php';
 ?>
@@ -281,8 +314,8 @@ include 'includes/header.php';
 
 <!-- Filtros de range + busca -->
 <div class="bg-gray-800 border border-gray-700 rounded-2xl p-4 mb-5 space-y-3">
-    <!-- Pills de range -->
-    <div class="flex flex-wrap gap-2">
+    <!-- Pills de range + General Search button -->
+    <div class="flex flex-wrap gap-2 items-center">
         <?php foreach (['hoje'=>'Hoje','7d'=>'7 dias','15d'=>'15 dias','mes'=>'Mês','dad'=>'30 dias'] as $r=>$rl):
             $active = $range === $r;
         ?>
@@ -292,13 +325,29 @@ include 'includes/header.php';
             <?= $rl ?>
         </a>
         <?php endforeach; ?>
+
+        <!-- Pesquisa Geral Button -->
+        <?php
+            $qs_pesquisa = http_build_query(array_filter(['q'=>$busca?:null,'pesquisa_geral'=>'1','rota'=>$rota_f?:null,'status'=>$status_f!=='todos'?$status_f:null]));
+            $qs_normal = http_build_query(array_filter(['range'=>'hoje','q'=>$busca?:null,'rota'=>$rota_f?:null,'status'=>$status_f!=='todos'?$status_f:null]));
+        ?>
+        <a href="?<?= $pesquisa_geral ? $qs_normal : $qs_pesquisa ?>"
+           class="px-3 py-1.5 rounded-full text-sm font-medium transition flex items-center gap-1
+                  <?= $pesquisa_geral ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-gray-700 hover:bg-gray-600 text-gray-300' ?>">
+            <i class="fas <?= $pesquisa_geral ? 'fa-xmark' : 'fa-magnifying-glass' ?>"></i>
+            <?= $pesquisa_geral ? 'Sem Filtro' : 'Pesquisa Geral' ?>
+        </a>
     </div>
     <form method="GET" class="flex flex-wrap gap-2 items-center">
+        <?php if ($pesquisa_geral): ?>
+        <input type="hidden" name="pesquisa_geral" value="1">
+        <?php else: ?>
         <input type="hidden" name="range" value="custom">
+        <?php endif; ?>
         <input type="date" name="ini" value="<?= $data_ini ?>"
-               class="px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
+               class="px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none <?= $pesquisa_geral ? 'hidden' : '' ?>">
         <input type="date" name="fim" value="<?= $data_fim ?>"
-               class="px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
+               class="px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none <?= $pesquisa_geral ? 'hidden' : '' ?>">
         <select name="rota" class="px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
             <option value="">Todas as rotas</option>
             <?php foreach ($rotas_f as $r): ?>
@@ -312,7 +361,8 @@ include 'includes/header.php';
         </select>
         <div class="relative flex-1 min-w-[150px]">
             <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm"></i>
-            <input type="text" name="q" value="<?= htmlspecialchars($busca) ?>" placeholder="Nº mapa ou rota"
+            <input type="text" name="q" value="<?= htmlspecialchars($busca) ?>"
+                   placeholder="<?= $pesquisa_geral ? 'Buscar em todos os mapas...' : 'Nº mapa ou rota' ?>"
                    class="w-full pl-9 pr-4 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
         </div>
         <button type="submit" class="btn-primary px-4 py-2 rounded-xl text-sm font-bold"><i class="fas fa-filter mr-1"></i>Filtrar</button>
@@ -612,6 +662,20 @@ function abrirDetalhe(d) {
         ? `<div class="flex justify-between"><span class="text-gray-500">Frete</span><span class="font-semibold ${d.pct_frete>4?'text-red-400':d.pct_frete>3?'text-yellow-400':'text-emerald-400'}">${d.frete} (${d.pct_frete}%)${d.pct_frete>4?' ⚠️':''}</span></div>`
         : '';
 
+    const historicoHtml = d.historico && d.historico.length > 0
+        ? `<div class="bg-gray-800/50 rounded-xl p-3">
+            <p class="text-xs text-gray-500 font-bold uppercase tracking-wide mb-2">Histórico</p>
+            <div class="space-y-1.5 text-xs">
+                ${d.historico.map(h => `
+                    <div class="flex justify-between items-start">
+                        <span class="text-gray-400">${h.acao}</span>
+                        <span class="text-gray-600 text-right">${h.data}</span>
+                    </div>
+                `).join('')}
+            </div>
+        </div>`
+        : '';
+
     document.getElementById('det-body').innerHTML = `
         <div class="flex gap-2 flex-wrap">${statusBadge}${otifBadge}</div>
         <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
@@ -631,6 +695,7 @@ function abrirDetalhe(d) {
             </div>
         </div>
         ${d.obs?`<div class="bg-gray-800/50 rounded-xl p-3 text-sm text-gray-400"><i class="fas fa-note-sticky mr-1 text-gray-600"></i>${d.obs}</div>`:''}
+        ${historicoHtml}
         <div id="lista-pedidos-det" class="space-y-1.5">
             <p class="text-xs text-gray-500 italic">Carregando pedidos...</p>
         </div>
@@ -664,5 +729,55 @@ function abrirDetalhe(d) {
         });
 }
 </script>
+
+<?php
+// Se foi aberto via modal_detalhes, abrir automaticamente
+if ($mapa_detalhes):
+    $otif_pct_det = ($mapa_detalhes['total_entregas']??0) > 0
+        ? round((($mapa_detalhes['total_entregas'] - ($mapa_detalhes['total_divergencias']??0)) / $mapa_detalhes['total_entregas']) * 100, 1)
+        : null;
+
+    $peso_pct_det = null;
+    if ($mapa_detalhes['peso_total_kg'] && $mapa_detalhes['peso_max_kg']) {
+        $peso_pct_det = round(($mapa_detalhes['peso_total_kg'] / $mapa_detalhes['peso_max_kg']) * 100);
+    }
+
+    $pct_frete_det = null;
+    if ($mapa_detalhes['valor_total'] && $mapa_detalhes['valor_frete']) {
+        $pct_frete_det = round(($mapa_detalhes['valor_frete'] / $mapa_detalhes['valor_total']) * 100, 2);
+    }
+
+    $historico_js = array_map(function($h) {
+        $tempo = strtotime($h['data']);
+        return [
+            'acao' => htmlspecialchars($h['acao']),
+            'data' => date('d/m H:i', $tempo)
+        ];
+    }, $historico_detalhes);
+?>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    abrirDetalhe({
+        id: <?= (int)$mapa_detalhes['id'] ?>,
+        numero_mapa: <?= json_encode($mapa_detalhes['numero_mapa']) ?>,
+        status: <?= json_encode($mapa_detalhes['status']) ?>,
+        data_entrega: <?= json_encode(date('d/m/Y', strtotime($mapa_detalhes['data_entrega']))) ?>,
+        rota: <?= json_encode($mapa_detalhes['rota_nome'] ?? '—') ?>,
+        motorista: <?= json_encode($mapa_detalhes['motorista_nome'] ?? '—') ?>,
+        placa: <?= json_encode($mapa_detalhes['placa'] ?? '') ?>,
+        peso: <?= json_encode($mapa_detalhes['peso_total_kg'] ? number_format($mapa_detalhes['peso_total_kg'], 0, ',', '.') . ' kg' : null) ?>,
+        valor: <?= json_encode($mapa_detalhes['valor_total'] ? 'R$ ' . number_format($mapa_detalhes['valor_total'], 2, ',', '.') : null) ?>,
+        frete: <?= json_encode($mapa_detalhes['valor_frete'] ? 'R$ ' . number_format($mapa_detalhes['valor_frete'], 2, ',', '.') : null) ?>,
+        pct_frete: <?= json_encode($pct_frete_det) ?>,
+        obs: <?= json_encode($mapa_detalhes['observacoes'] ?? null) ?>,
+        qtd_pedidos: <?= count($pedidos_detalhes) ?>,
+        qtd_div: <?= array_sum(array_column($pedidos_detalhes, 'tem_divergencia')) ?>,
+        otif: <?= json_encode($otif_pct_det) ?>,
+        criador: <?= json_encode($mapa_detalhes['criador_nome'] ?? '—') ?>,
+        historico: <?= json_encode($historico_js) ?>
+    });
+});
+</script>
+<?php endif; ?>
 
 <?php include 'includes/footer.php'; ?>

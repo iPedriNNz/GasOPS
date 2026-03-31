@@ -13,12 +13,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['_acao']) && $_POST['_
     if (!empty($ids) && in_array($novo_status, $validos)) {
         $ph = implode(',', array_fill(0, count($ids), '?'));
         $p  = array_merge([$novo_status], $ids);
+
+        // Busca status antigo de cada pedido para registrar no log corretamente
+        $stmt_status = $pdo->prepare("SELECT id, status FROM pedidos WHERE id IN ($ph) AND arquivado=0");
+        $stmt_status->execute($ids);
+        $pedidos_antes = $stmt_status->fetchAll(PDO::FETCH_KEY_PAIR);
+
         if ($novo_status === 'entregue') {
             $pdo->prepare("UPDATE pedidos SET status=?, hora_entrega=NOW() WHERE id IN ($ph) AND arquivado=0")->execute($p);
         } else {
             $pdo->prepare("UPDATE pedidos SET status=? WHERE id IN ($ph) AND arquivado=0")->execute($p);
         }
-        foreach ($ids as $pid) audit($pdo, 'status_massa', 'pedidos', $pid, "Status → {$novo_status} (em massa)");
+
+        // Registra em pedido_logs com MESMO formato das mudanças individuais (não em audit_log)
+        foreach ($ids as $pid) {
+            $status_antigo = $pedidos_antes[$pid] ?? '?';
+            $descricao = "status: {$status_antigo} → {$novo_status}";
+            $pdo->prepare("INSERT INTO pedido_logs (pedido_id, usuario_id, descricao) VALUES (?, ?, ?)")
+                ->execute([$pid, $_SESSION['user_id'], $descricao]);
+        }
+
         $_SESSION['toast'] = ['msg' => count($ids)." pedido(s) → ".ucfirst(str_replace('_',' ',$novo_status)), 'type'=>'success'];
     }
     header('Location: cargas_do_dia.php?data='.($_POST['data_sel'] ?? date('Y-m-d'))); exit;

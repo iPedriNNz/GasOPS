@@ -230,4 +230,100 @@ function getProgressBar(float $percentual, float $min = 0, float $max = 100): st
     );
 }
 
+// ═══════════════════════════════════════════════════════════════════
+// ─── FUNÇÕES DE VALIDAÇÃO DE DIAS DE FECHAMENTO ───────────────────
+// ═══════════════════════════════════════════════════════════════════
+
+// ─── 15. Retorna número do dia da semana (1=seg, 5=sex) ────────────
+function getDiaSemanaDe(string $data): int {
+    $timestamp = strtotime($data);
+    if ($timestamp === false) return 0;
+    return (int)date('N', $timestamp); // 1=Mon, 5=Fri
+}
+
+// ─── 16. Valida se uma data é válida para fechamento de rota ───────
+function isDataValidaParaRota(?int $rota_id, string $data_fechamento, $pdo): bool {
+    if (!$rota_id || empty($data_fechamento)) return false;
+
+    try {
+        $stmt = $pdo->prepare("SELECT dias_fechamento FROM rotas WHERE id = ?");
+        $stmt->execute([$rota_id]);
+        $rota = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$rota || !$rota['dias_fechamento']) return false;
+
+        $dias_validos = json_decode($rota['dias_fechamento'], true);
+        if (!is_array($dias_validos)) return false;
+
+        $dia_semana = getDiaSemanaDe($data_fechamento);
+        return in_array($dia_semana, $dias_validos);
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+// ─── 17. Retorna próxima data válida de fechamento para rota ───────
+function getProximaDataFechamento(?int $rota_id, string $data_atual, $pdo): ?string {
+    if (!$rota_id) return null;
+
+    try {
+        $stmt = $pdo->prepare("SELECT dias_fechamento FROM rotas WHERE id = ?");
+        $stmt->execute([$rota_id]);
+        $rota = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$rota || !$rota['dias_fechamento']) return null;
+
+        $dias_validos = json_decode($rota['dias_fechamento'], true);
+        if (!is_array($dias_validos)) return null;
+
+        // Começa do dia atual e procura no máximo 7 dias
+        $timestamp = strtotime($data_atual);
+        for ($i = 0; $i <= 7; $i++) {
+            $data_teste = date('Y-m-d', strtotime("+$i days", $timestamp));
+            $dia_semana = getDiaSemanaDe($data_teste);
+
+            if (in_array($dia_semana, $dias_validos)) {
+                return $data_teste;
+            }
+        }
+        return null;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+// ─── 18. Retorna dias válidos formatados em PT-BR para rota ────────
+function getDiasFormatadosRota(?int $rota_id, $pdo): string {
+    if (!$rota_id) return '—';
+
+    try {
+        $stmt = $pdo->prepare("SELECT dias_fechamento FROM rotas WHERE id = ?");
+        $stmt->execute([$rota_id]);
+        $rota = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$rota || !$rota['dias_fechamento']) return '—';
+
+        $dias_validos = json_decode($rota['dias_fechamento'], true);
+        if (!is_array($dias_validos)) return '—';
+
+        $dias_pt = ['—', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex'];
+        $labels = array_map(fn($d) => $dias_pt[$d] ?? '?', $dias_validos);
+
+        return implode(', ', $labels);
+    } catch (Throwable $e) {
+        return '—';
+    }
+}
+
+// ─── 19. Valida múltiplos dias (array com números 1-5) ────────────
+function validarDiasFechamento($dias): bool {
+    if (!is_array($dias) || empty($dias)) return false;
+
+    foreach ($dias as $dia) {
+        $d = (int)$dia;
+        if ($d < 1 || $d > 5) return false;
+    }
+    return true;
+}
+
 ?>
