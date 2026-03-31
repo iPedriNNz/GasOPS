@@ -747,10 +747,10 @@ if ($mapa_detalhes):
     }
 
     $historico_js = array_map(function($h) {
-        $tempo = strtotime($h['data']);
+        $tempo = isset($h['data']) && $h['data'] ? strtotime($h['data']) : time();
         return [
-            'acao' => htmlspecialchars($h['acao']),
-            'data' => date('d/m H:i', $tempo)
+            'acao' => htmlspecialchars($h['acao'] ?? 'Alteração'),
+            'data' => $tempo ? date('d/m H:i', $tempo) : '—'
         ];
     }, $historico_detalhes);
 ?>
@@ -770,7 +770,7 @@ document.addEventListener('DOMContentLoaded', function() {
         pct_frete: <?= json_encode($pct_frete_det) ?>,
         obs: <?= json_encode($mapa_detalhes['observacoes'] ?? null) ?>,
         qtd_pedidos: <?= count($pedidos_detalhes) ?>,
-        qtd_div: <?= array_sum(array_column($pedidos_detalhes, 'tem_divergencia')) ?>,
+        qtd_div: <?= array_sum(array_map(function($p) { return $p['tem_divergencia'] ? 1 : 0; }, $pedidos_detalhes)) ?>,
         otif: <?= json_encode($otif_pct_det) ?>,
         criador: <?= json_encode($mapa_detalhes['criador_nome'] ?? '—') ?>,
         historico: <?= json_encode($historico_js) ?>
