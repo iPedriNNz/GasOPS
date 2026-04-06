@@ -90,23 +90,24 @@ if (isset($_POST['salvar_otif'])) {
     if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
         $erro = "Token de segurança inválido.";
     } else {
-    $meta    = max(0, min(100, (float)($_POST['otif_meta']    ?? 95)));
-    $alerta  = max(0, min(100, (float)($_POST['otif_alerta']  ?? 85)));
-    $critico = max(0, min(100, (float)($_POST['otif_critico'] ?? 70)));
-    setCfg($pdo, 'otif_meta_pct',    $meta);
-    setCfg($pdo, 'otif_alerta_pct',  $alerta);
-    setCfg($pdo, 'otif_critico_pct', $critico);
-    // Atualiza/insere na tabela metas também
-    $existing = getMeta($pdo, 'otif', 'geral');
-    if ($existing) {
-        $pdo->prepare("UPDATE metas SET valor=?,valor_alerta=?,valor_critico=?,updated_at=NOW() WHERE id=?")
-            ->execute([$meta, $alerta, $critico, $existing['id']]);
-    } else {
-        $pdo->prepare("INSERT INTO metas (tipo,escopo,valor,valor_alerta,valor_critico,descricao) VALUES ('otif','geral',?,?,?,'Meta OTIF geral')")
-            ->execute([$meta, $alerta, $critico]);
+        $meta    = max(0, min(100, (float)($_POST['otif_meta']    ?? 95)));
+        $alerta  = max(0, min(100, (float)($_POST['otif_alerta']  ?? 85)));
+        $critico = max(0, min(100, (float)($_POST['otif_critico'] ?? 70)));
+        setCfg($pdo, 'otif_meta_pct',    $meta);
+        setCfg($pdo, 'otif_alerta_pct',  $alerta);
+        setCfg($pdo, 'otif_critico_pct', $critico);
+        // Atualiza/insere na tabela metas também
+        $existing = getMeta($pdo, 'otif', 'geral');
+        if ($existing) {
+            $pdo->prepare("UPDATE metas SET valor=?,valor_alerta=?,valor_critico=?,updated_at=NOW() WHERE id=?")
+                ->execute([$meta, $alerta, $critico, $existing['id']]);
+        } else {
+            $pdo->prepare("INSERT INTO metas (tipo,escopo,valor,valor_alerta,valor_critico,descricao) VALUES ('otif','geral',?,?,?,'Meta OTIF geral')")
+                ->execute([$meta, $alerta, $critico]);
+        }
+        audit($pdo,'config_otif','metas',null,"OTIF meta:{$meta}% alerta:{$alerta}% crítico:{$critico}%");
+        $sucesso = "Meta OTIF salva!";
     }
-    audit($pdo,'config_otif','metas',null,"OTIF meta:{$meta}% alerta:{$alerta}% crítico:{$critico}%");
-    $sucesso = "Meta OTIF salva!";
 }
 
 /* ── POST: Meta Devoluções ───────────────────────────────────── */
@@ -138,19 +139,20 @@ if (isset($_POST['salvar_dev_vend'])) {
     if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
         $erro = "Token de segurança inválido.";
     } else {
-    $vid     = (int)($_POST['dev_vend_id'] ?? 0);
-    $valor   = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_vend_valor']   ?? 0));
-    $alerta  = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_vend_alerta']  ?? 0));
-    $critico = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_vend_critico'] ?? 0));
-    if ($vid) {
-        $existing = $pdo->prepare("SELECT id FROM metas WHERE tipo='devolucoes' AND escopo='vendedor' AND vendedor_id=? LIMIT 1");
-        $existing->execute([$vid]); $existing = $existing->fetch();
-        if ($existing) {
-            $pdo->prepare("UPDATE metas SET valor=?,valor_alerta=?,valor_critico=?,updated_at=NOW() WHERE id=?")
-                ->execute([$valor, $alerta, $critico, $existing['id']]);
-        } else {
-            $pdo->prepare("INSERT INTO metas (tipo,escopo,vendedor_id,valor,valor_alerta,valor_critico) VALUES ('devolucoes','vendedor',?,?,?,?)")
-                ->execute([$vid, $valor, $alerta, $critico]);
+        $vid     = (int)($_POST['dev_vend_id'] ?? 0);
+        $valor   = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_vend_valor']   ?? 0));
+        $alerta  = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_vend_alerta']  ?? 0));
+        $critico = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_vend_critico'] ?? 0));
+        if ($vid) {
+            $existing = $pdo->prepare("SELECT id FROM metas WHERE tipo='devolucoes' AND escopo='vendedor' AND vendedor_id=? LIMIT 1");
+            $existing->execute([$vid]); $existing = $existing->fetch();
+            if ($existing) {
+                $pdo->prepare("UPDATE metas SET valor=?,valor_alerta=?,valor_critico=?,updated_at=NOW() WHERE id=?")
+                    ->execute([$valor, $alerta, $critico, $existing['id']]);
+            } else {
+                $pdo->prepare("INSERT INTO metas (tipo,escopo,vendedor_id,valor,valor_alerta,valor_critico) VALUES ('devolucoes','vendedor',?,?,?,?)")
+                    ->execute([$vid, $valor, $alerta, $critico]);
+            }
         }
         $sucesso = "Meta individual salva!";
     }

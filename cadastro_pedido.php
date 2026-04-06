@@ -36,68 +36,70 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
         $erro = "Token de segurança inválido. Recarregue a página e tente novamente.";
     } else {
-    $numero_pedido   = cleanPedido($_POST['numero_pedido'] ?? '');
-    $cliente_nome    = trim($_POST['cliente_nome'] ?? '');
-    $rota_id         = (int)($_POST['rota_id'] ?? 0);
-    $observacoes     = trim($_POST['observacoes'] ?? '');
-    $tem_data_fechamento = isset($_POST['tem_data_fechamento']) ? 1 : 0;
-    $data_fechamento = $tem_data_fechamento && !empty($_POST['data_fechamento']) ? $_POST['data_fechamento'] : null;
+        $numero_pedido   = cleanPedido($_POST['numero_pedido'] ?? '');
+        $cliente_nome    = trim($_POST['cliente_nome'] ?? '');
+        $rota_id         = (int)($_POST['rota_id'] ?? 0);
+        $observacoes     = trim($_POST['observacoes'] ?? '');
+        $tem_data_fechamento = isset($_POST['tem_data_fechamento']) ? 1 : 0;
+        $data_fechamento = $tem_data_fechamento && !empty($_POST['data_fechamento']) ? $_POST['data_fechamento'] : null;
 
-    // Validações básicas
-    if (empty($numero_pedido) || empty($cliente_nome) || $rota_id <= 0) {
-        $erro = "Preencha os campos obrigatórios: Número do Pedido, Nome do Cliente e Rota.";
-    } elseif ($tem_data_fechamento && empty($_POST['data_fechamento'])) {
-        $erro = "Se você marcou que já tem data de fechamento, deve informar a data.";
-    } else {
-        // Verificar duplicata — mesmo número de pedido não pode ter dois agendamentos ativos
-        $dup = $pdo->prepare("SELECT id FROM pedidos WHERE numero_pedido=? AND status NOT IN('entregue') AND arquivado=0 LIMIT 1");
-        $dup->execute([$numero_pedido]);
-        if ($dup->fetch()) $erro = "Já existe um agendamento ativo para o pedido #{$numero_pedido}.";
-    }
+        // Validações básicas
+        if (empty($numero_pedido) || empty($cliente_nome) || $rota_id <= 0) {
+            $erro = "Preencha os campos obrigatórios: Número do Pedido, Nome do Cliente e Rota.";
+        } elseif ($tem_data_fechamento && empty($_POST['data_fechamento'])) {
+            $erro = "Se você marcou que já tem data de fechamento, deve informar a data.";
+        } else {
+            // Verificar duplicata — mesmo número de pedido não pode ter dois agendamentos ativos
+            $dup = $pdo->prepare("SELECT id FROM pedidos WHERE numero_pedido=? AND status NOT IN('entregue') AND arquivado=0 LIMIT 1");
+            $dup->execute([$numero_pedido]);
+            if ($dup->fetch()) $erro = "Já existe um agendamento ativo para o pedido #{$numero_pedido}.";
+        }
 
-    if (!$erro) {
-        try {
-            $stmt = $pdo->prepare("
-                INSERT INTO pedidos (
-                    numero_pedido, cliente_nome, rota_id, data_fechamento, observacoes,
-                    vendedor_id, status, data_cadastro, data_entrega
-                ) VALUES (
-                    ?, ?, ?, ?, ?, ?, 'agendado_vendedor', NOW(), NULL
-                )
-            ");
-            $stmt->execute([
-                $numero_pedido,
-                $cliente_nome,
-                $rota_id,
-                $data_fechamento,
-                $observacoes,
-                $vendedor_id
-            ]);
+        if (!$erro) {
+            try {
+                $stmt = $pdo->prepare("
+                    INSERT INTO pedidos (
+                        numero_pedido, cliente_nome, rota_id, data_fechamento, observacoes,
+                        vendedor_id, status, data_cadastro, data_entrega
+                    ) VALUES (
+                        ?, ?, ?, ?, ?, ?, 'agendado_vendedor', NOW(), NULL
+                    )
+                ");
+                $stmt->execute([
+                    $numero_pedido,
+                    $cliente_nome,
+                    $rota_id,
+                    $data_fechamento,
+                    $observacoes,
+                    $vendedor_id
+                ]);
 
-            $novo_id = $pdo->lastInsertId();
-            $sucesso = "Pedido cadastrado com sucesso! ID: " . $novo_id;
+                $novo_id = $pdo->lastInsertId();
+                $sucesso = "Pedido cadastrado com sucesso! ID: " . $novo_id;
 
-            // Notifica SOMENTE expedição quando pedido é cadastrado
-            $mensagem = "Novo agendamento: #{$numero_pedido} — {$cliente_nome} (por {$_SESSION['nome']})";
-            $stmt_notify = $pdo->prepare("SELECT id FROM usuarios WHERE role = 'expedicao'");
-            $stmt_notify->execute();
-            foreach ($stmt_notify->fetchAll(PDO::FETCH_COLUMN) as $dest_id) {
-                $pdo->prepare("INSERT INTO notificacoes (usuario_id, mensagem, pedido_id) VALUES (?,?,?)")
-                    ->execute([$dest_id, $mensagem, $novo_id]);
-            }
-            audit($pdo, 'pedido_novo', 'pedidos', $novo_id, "Cadastrado: #{$numero_pedido} ({$cliente_nome})");
+                // Notifica SOMENTE expedição quando pedido é cadastrado
+                $mensagem = "Novo agendamento: #{$numero_pedido} — {$cliente_nome} (por {$_SESSION['nome']})";
+                $stmt_notify = $pdo->prepare("SELECT id FROM usuarios WHERE role = 'expedicao'");
+                $stmt_notify->execute();
+                foreach ($stmt_notify->fetchAll(PDO::FETCH_COLUMN) as $dest_id) {
+                    $pdo->prepare("INSERT INTO notificacoes (usuario_id, mensagem, pedido_id) VALUES (?,?,?)")
+                        ->execute([$dest_id, $mensagem, $novo_id]);
+                }
+                audit($pdo, 'pedido_novo', 'pedidos', $novo_id, "Cadastrado: #{$numero_pedido} ({$cliente_nome})");
 
-            // Redireciona para editar_pedido para permitir adicionar observações
-            $_SESSION['toast'] = ['msg'=>"Agendamento #{$numero_pedido} cadastrado com sucesso!", 'type'=>'success'];
-            header('Location: editar_pedido.php?id='.$novo_id); exit;
-        } catch (PDOException $e) {
-            if (strpos($e->getMessage(), 'Duplicate') !== false || $e->getCode() == 23000) {
-                $erro = "Pedido #{$numero_pedido} já está cadastrado nos agendamentos.";
-            } else {
-                $erro = "Erro ao cadastrar: " . $e->getMessage();
+                // Redireciona para editar_pedido para permitir adicionar observações
+                $_SESSION['toast'] = ['msg'=>"Agendamento #{$numero_pedido} cadastrado com sucesso!", 'type'=>'success'];
+                header('Location: editar_pedido.php?id='.$novo_id); exit;
+            } catch (PDOException $e) {
+                if (strpos($e->getMessage(), 'Duplicate') !== false || $e->getCode() == 23000) {
+                    $erro = "Pedido #{$numero_pedido} já está cadastrado nos agendamentos.";
+                } else {
+                    $erro = "Erro ao cadastrar: " . $e->getMessage();
+                }
             }
         }
     }
+}
 }
 ?>
 
