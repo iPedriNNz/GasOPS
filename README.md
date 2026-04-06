@@ -60,30 +60,33 @@
 - Suporte a "TV Mode" com autenticação
 
 ✅ **Proteção contra Ataques**
-- **CSRF Protection**: Tokens CSRF em todos os formulários
+- **CSRF Protection**: Tokens CSRF em todos os formulários POST
 - **Brute Force Protection**:
-  - Limite de 5 tentativas falhadas
+  - Limite de 5 tentativas falhadas no login
   - Bloqueio automático por 15 minutos
-  - Rastreamento por email
+  - Rastreamento por email de usuário
 - **Input Sanitization**:
-  - Validação com `filter_var()`
-  - Sanitização com `htmlspecialchars()`
-  - Remoção de tags HTML
-  - Type hints em prepared statements
+  - Validação com `filter_var()` e funções customizadas
+  - Sanitização com `htmlspecialchars()` em todas as saídas
+  - Remoção de tags HTML perigosas
+  - Type hints e casting explícito em prepared statements
 - **SQL Injection Prevention**: Uso exclusivo de Prepared Statements com PDO
+- **XSS Prevention**: Escape adequado de dados em templates
+- **File Upload Security**: Validação de extensão e tamanho de arquivos
 
 ✅ **Segurança de Dados**
-- Prepared statements em 100% das queries
+- Prepared statements em 100% das queries SQL
 - Fetch mode seguro (FETCH_ASSOC)
-- Type casting explícito
+- Type casting explícito em parâmetros
 - Hash CSRF com `random_bytes(32)` + `bin2hex()`
 - Comparação segura com `hash_equals()`
+- Sanitização de email com `filter_var(FILTER_SANITIZE_EMAIL)`
 
 ✅ **Auditoria & Logging**
 - Log completo de todas as ações (`audit_log`)
 - Captura: usuário, ação, tabela, IP, timestamp
 - Retenção: 90 dias (auto-limpeza)
-- Rastreamento de tentativas de login
+- Rastreamento de tentativas de login falhadas
 
 ✅ **Configuração de Segurança**
 - Credenciais carregadas via variáveis de ambiente (`.env`)
@@ -297,10 +300,10 @@ Proibida reprodução, distribuição ou uso comercial sem autorização.
 ---
 
 **Última atualização**: Abril 2026
-**Versão**: 1.2.0 (OTIF Enhancements & Bug Fixes)
-**Versioning**: Git Tags - `v1.0.0`, `v1.0.1`, `v1.1.0`, `v1.2.0`
+**Versão**: 1.3.0 (Security Enhancements & Bug Fixes)
+**Versioning**: Git Tags - `v1.0.0`, `v1.0.1`, `v1.1.0`, `v1.2.0`, `v1.3.0`
 
-## 🆕 Últimas Atualizações (v1.2.0)
+## 🆕 Últimas Atualizações (v1.3.0)
 
 ### ✨ Novas Funcionalidades
 - **Sistema de Busca Global**: Busca integrada no header com resultados categorizados
@@ -314,6 +317,13 @@ Proibida reprodução, distribuição ou uso comercial sem autorização.
 - **Modal não abria da busca**: Implementado parâmetro `modal_detalhes` na URL
 - **Aba Divergências vazia**: Carregamento automático ao clicar na aba
 - **Gráfico OTIF incompleto**: Todas as rotas agora aparecem no "Ticket Médio por Rota"
+
+### 🔒 Melhorias de Segurança
+- **Proteção CSRF Completa**: Tokens implementados em todos os formulários POST
+- **Brute Force Protection**: Sistema ativo no login com bloqueio automático
+- **Sanitização Aprimorada**: Validação robusta de entrada com funções customizadas
+- **Prevenção XSS**: Escape adequado em todas as saídas HTML
+- **Segurança de Upload**: Validação de arquivos com limites de tamanho e extensão
 
 ### 🔧 Melhorias Técnicas
 - **Queries SQL robustas**: Lógica condicional para cláusulas WHERE vazias
