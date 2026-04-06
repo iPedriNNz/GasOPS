@@ -131,7 +131,23 @@ try {
 $total_paginas = max(1, ceil($total_registros / $por_pagina));
 
 // Pedidos paginados
-$order   = $ver_arquivados ? "p.arquivado_em DESC" : "p.data_cadastro DESC";
+$order   = $ver_arquivados
+    ? "p.arquivado_em DESC"
+    : "CASE
+         WHEN p.data_fechamento IS NOT NULL AND p.data_fechamento != '0000-00-00'
+              AND p.data_fechamento < CURDATE()
+              AND p.status NOT IN ('em_rota','entregue') THEN 0
+         ELSE 1
+       END ASC,
+       CASE p.status
+         WHEN 'agendado_vendedor'  THEN 1
+         WHEN 'agendado_expedicao' THEN 2
+         WHEN 'em_rota'            THEN 3
+         WHEN 'entregue'           THEN 4
+         ELSE 5
+       END ASC,
+       p.data_fechamento ASC,
+       p.data_cadastro DESC";
 $pedidos = [];
 try {
     $stmt = $pdo->prepare("
@@ -168,7 +184,22 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'csv') {
             FROM pedidos p
             LEFT JOIN rotas r ON p.rota_id = r.id
             LEFT JOIN usuarios u ON p.vendedor_id = u.id
-            $w2_sql ORDER BY p.data_cadastro DESC
+            $w2_sql ORDER BY
+                CASE
+                  WHEN p.data_fechamento IS NOT NULL AND p.data_fechamento != '0000-00-00'
+                       AND p.data_fechamento < CURDATE()
+                       AND p.status NOT IN ('em_rota','entregue') THEN 0
+                  ELSE 1
+                END ASC,
+                CASE p.status
+                  WHEN 'agendado_vendedor'  THEN 1
+                  WHEN 'agendado_expedicao' THEN 2
+                  WHEN 'em_rota'            THEN 3
+                  WHEN 'entregue'           THEN 4
+                  ELSE 5
+                END ASC,
+                p.data_fechamento ASC,
+                p.data_cadastro DESC
         ");
         $stmt_all->execute($p2);
         $rows = $stmt_all->fetchAll();

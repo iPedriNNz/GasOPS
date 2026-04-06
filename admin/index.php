@@ -26,13 +26,6 @@ if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
         <p class="text-gray-400 mt-2">Adicionar, editar, remover rotas</p>
     </a>
 
-    <!-- Card Motivos Cancelamento -->
-    <a href="motivos_cancelamento.php" class="bg-gray-800 p-8 rounded-xl shadow-xl hover:bg-gray-700 transition text-center">
-        <i class="fas fa-list-check text-5xl text-red-400 mb-4"></i>
-        <h2 class="text-2xl font-bold">Motivos de Cancelamento</h2>
-        <p class="text-gray-400 mt-2">Gerenciar motivos disponíveis para vendedores</p>
-    </a>
-
     <!-- Card Motivos OTIF -->
     <a href="motivos_otif.php" class="bg-gray-800 p-8 rounded-xl shadow-xl hover:bg-gray-700 transition text-center">
         <i class="fas fa-triangle-exclamation text-5xl text-yellow-400 mb-4"></i>

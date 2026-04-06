@@ -53,7 +53,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $rota_id         = (int)($_POST['rota_id']       ?? $pedido['rota_id']);
     $observacoes     = trim($_POST['observacoes']    ?? $pedido['observacoes']);
     $status          = $_POST['status']              ?? $pedido['status'];
-    $data_fechamento = $_POST['data_fechamento']     ?? $pedido['data_fechamento'];
+    // Trata string vazia como null para evitar data inválida (30/11/-0001) no banco
+    $data_fechamento_raw = $_POST['data_fechamento'] ?? $pedido['data_fechamento'];
+    $data_fechamento = ($data_fechamento_raw !== '' && $data_fechamento_raw !== null) ? $data_fechamento_raw : null;
 
     if ($podeEditarTudo) {
         $pdo->prepare("UPDATE pedidos SET numero_pedido=?,cliente_nome=?,rota_id=?,observacoes=?,status=?,data_fechamento=? WHERE id=?")

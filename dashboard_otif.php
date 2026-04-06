@@ -1,81 +1,264 @@
 <?php
+/**
+ * dashboard_otif.php — Dashboard OTIF Completo
+ *
+ * Seções:
+ *  1. Semáforo geral + KPIs
+ *  2. Evolução diária (barras + linha OTIF%)
+ *  3. OTIF por Rota — pizza
+ *  4. OTIF por Motorista — pizza
+ *  5. Valor em Risco — entregas OK vs divergentes (barras)
+ *  6. Top Clientes com Divergências — ranking
+ *  7. Top Clientes por Volume — concentração de valor
+ *  8. Ticket Médio por Rota — barras
+ *  9. Top Motivos de Divergência — barras horizontais
+ * 10. Análise de Frete — lista
+ * 11. Tabela detalhada por Motorista
+ *
+ * Padrão de entrada: mês atual (redireciona se sem parâmetros)
+ */
 require_once 'includes/config.php';
 if (!isset($_SESSION['user_id']) || !in_array($_SESSION['role'], ['admin','gestor'])) {
     header('Location: index.php'); exit;
 }
 
-$range = $_GET['range'] ?? 'mes';
+/* ── Redireciona para mês completo se sem range ou range=hoje ── */
+if (!isset($_GET['range']) || $_GET['range'] === 'hoje') {
+    $ini_mes = date('Y-m-01');
+    $fim_mes = date('Y-m-t');
+    header("Location: dashboard_otif.php?range=custom&ini={$ini_mes}&fim={$fim_mes}");
+    exit;
+}
+
+/* ── Range de datas ──────────────────────────────────────────── */
+$range = $_GET['range'] ?? 'custom';
 switch ($range) {
     case '7d':  $di = date('Y-m-d', strtotime('-6 days'));  $df = date('Y-m-d'); break;
     case '15d': $di = date('Y-m-d', strtotime('-14 days')); $df = date('Y-m-d'); break;
-    case 'mes': $di = date('Y-m-01'); $df = date('Y-m-d'); break;
-    default:    $di = $_GET['ini'] ?? date('Y-m-01'); $df = $_GET['fim'] ?? date('Y-m-d'); $range='custom';
+    case 'mes': $di = date('Y-m-01'); $df = date('Y-m-t'); break;  // mês inteiro até fim
+    default:
+        $di = $_GET['ini'] ?? date('Y-m-01');
+        $df = $_GET['fim'] ?? date('Y-m-t');
+        $range = 'custom';
 }
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $di)) $di = date('Y-m-01');
-if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $df)) $df = date('Y-m-d');
+if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $df)) $df = date('Y-m-t');
+$di_label = date('d/m/Y', strtotime($di));
+$df_label = date('d/m/Y', strtotime($df));
 
+/* ── Configurações ───────────────────────────────────────────── */
+function cfgOtif(PDO $pdo, string $k, $def) {
+    $s = $pdo->prepare("SELECT valor FROM configuracoes WHERE chave=?");
+    $s->execute([$k]); $v = $s->fetchColumn(); return $v !== false ? $v : $def;
+}
+$otif_meta    = (float)cfgOtif($pdo, 'otif_meta_pct',    95);
+$otif_alerta  = (float)cfgOtif($pdo, 'otif_alerta_pct',  85);
+$otif_critico = (float)cfgOtif($pdo, 'otif_critico_pct', 70);
+
+/* ── 1. KPIs Gerais ──────────────────────────────────────────── */
+$geral = $pdo->prepare("
+    SELECT
+        ROUND((SUM(total_entregas)-SUM(total_divergencias))/NULLIF(SUM(total_entregas),0)*100,1) AS pct,
+        SUM(total_entregas) AS entregas, SUM(total_divergencias) AS diverg,
+        COUNT(*) AS mapas,
+        COALESCE(SUM(valor_total),0)  AS total_valor,
+        COALESCE(SUM(valor_frete),0)  AS total_frete
+    FROM otif_mapas WHERE data_entrega BETWEEN ? AND ?
+");
+$geral->execute([$di,$df]); $geral = $geral->fetch();
+$otif_pct = (float)($geral['pct'] ?? 0);
+$otif_cor = $otif_pct >= $otif_meta ? 'emerald' : ($otif_pct >= $otif_alerta ? 'yellow' : 'red');
+$pct_frete_geral = $geral['total_valor'] > 0
+    ? round($geral['total_frete'] / $geral['total_valor'] * 100, 2) : null;
+
+/* ── 2. Evolução diária ──────────────────────────────────────── */
+$evol = $pdo->prepare("
+    SELECT data_entrega AS dia,
+           ROUND((SUM(total_entregas)-SUM(total_divergencias))/NULLIF(SUM(total_entregas),0)*100,1) AS pct,
+           SUM(total_entregas) AS entregas, SUM(total_divergencias) AS diverg
+    FROM otif_mapas WHERE data_entrega BETWEEN ? AND ?
+    GROUP BY dia ORDER BY dia
+");
+$evol->execute([$di,$df]); $evol = $evol->fetchAll();
+
+/* ── 3. OTIF por Rota ────────────────────────────────────────── */
+$por_rota = $pdo->prepare("
+    SELECT COALESCE(r.nome,'Sem rota') AS rota,
+           ROUND((SUM(m.total_entregas)-SUM(m.total_divergencias))/NULLIF(SUM(m.total_entregas),0)*100,1) AS pct,
+           SUM(m.total_entregas) AS entregas, SUM(m.total_divergencias) AS diverg,
+           COUNT(*) AS mapas,
+           COALESCE(SUM(m.valor_total),0) AS total_valor
+    FROM otif_mapas m LEFT JOIN rotas r ON m.rota_id=r.id
+    WHERE m.data_entrega BETWEEN ? AND ?
+    GROUP BY m.rota_id, r.nome ORDER BY pct DESC LIMIT 12
+");
+$por_rota->execute([$di,$df]); $por_rota = $por_rota->fetchAll();
+
+/* ── 4. OTIF por Motorista ───────────────────────────────────── */
+$por_motor = $pdo->prepare("
+    SELECT COALESCE(mt.nome,'Sem motorista') AS motorista,
+           COALESCE(mt.placa,'—') AS placa,
+           ROUND((SUM(m.total_entregas)-SUM(m.total_divergencias))/NULLIF(SUM(m.total_entregas),0)*100,1) AS pct,
+           SUM(m.total_entregas) AS entregas, SUM(m.total_divergencias) AS diverg,
+           COUNT(*) AS mapas,
+           COALESCE(SUM(m.valor_total),0) AS total_valor,
+           COALESCE(SUM(m.valor_frete),0) AS total_frete
+    FROM otif_mapas m LEFT JOIN motoristas mt ON m.motorista_id=mt.id
+    WHERE m.data_entrega BETWEEN ? AND ?
+    GROUP BY m.motorista_id, mt.nome, mt.placa ORDER BY pct DESC LIMIT 12
+");
+$por_motor->execute([$di,$df]); $por_motor = $por_motor->fetchAll();
+
+/* ── 5. Valor em risco (OK vs Divergência) ───────────────────── */
+$valor_risco = $pdo->prepare("
+    SELECT
+        COALESCE(SUM(CASE WHEN mp.tem_divergencia=0 THEN mp.valor_pedido ELSE 0 END), 0) AS valor_ok,
+        COALESCE(SUM(CASE WHEN mp.tem_divergencia=1 THEN mp.valor_pedido ELSE 0 END), 0) AS valor_div,
+        COUNT(CASE WHEN mp.tem_divergencia=0 THEN 1 END) AS qtd_ok,
+        COUNT(CASE WHEN mp.tem_divergencia=1 THEN 1 END) AS qtd_div
+    FROM otif_mapa_pedidos mp
+    JOIN otif_mapas m ON mp.mapa_id = m.id
+    WHERE m.data_entrega BETWEEN ? AND ?
+      AND mp.valor_pedido IS NOT NULL AND mp.valor_pedido > 0
+");
+$valor_risco->execute([$di,$df]); $valor_risco = $valor_risco->fetch();
+
+/* ── 6. Top clientes com mais divergências ───────────────────── */
+$top_cli_div = $pdo->prepare("
+    SELECT
+        COALESCE(NULLIF(TRIM(mp.cliente_nome),''), 'Não identificado') AS cliente,
+        COUNT(*) AS total_div,
+        COALESCE(SUM(mp.valor_pedido), 0) AS valor_total_div
+    FROM otif_mapa_pedidos mp
+    JOIN otif_mapas m ON mp.mapa_id = m.id
+    WHERE m.data_entrega BETWEEN ? AND ?
+      AND mp.tem_divergencia = 1
+      AND mp.cliente_nome IS NOT NULL AND mp.cliente_nome != ''
+    GROUP BY cliente ORDER BY total_div DESC, valor_total_div DESC
+    LIMIT 8
+");
+$top_cli_div->execute([$di,$df]); $top_cli_div = $top_cli_div->fetchAll();
+
+/* ── 7. Top clientes por volume entregue (sem divergência) ────── */
+$top_cli_vol = $pdo->prepare("
+    SELECT
+        COALESCE(NULLIF(TRIM(mp.cliente_nome),''), 'Não identificado') AS cliente,
+        COUNT(*) AS total_pedidos,
+        COALESCE(SUM(mp.valor_pedido), 0) AS valor_total,
+        COUNT(CASE WHEN mp.tem_divergencia=1 THEN 1 END) AS qtd_div
+    FROM otif_mapa_pedidos mp
+    JOIN otif_mapas m ON mp.mapa_id = m.id
+    WHERE m.data_entrega BETWEEN ? AND ?
+      AND mp.valor_pedido IS NOT NULL AND mp.valor_pedido > 0
+      AND mp.cliente_nome IS NOT NULL AND mp.cliente_nome != ''
+    GROUP BY cliente ORDER BY valor_total DESC
+    LIMIT 8
+");
+$top_cli_vol->execute([$di,$df]); $top_cli_vol = $top_cli_vol->fetchAll();
+
+/* ── 8. Ticket médio por rota ────────────────────────────────── */
+$ticket_rota = $pdo->prepare("
+    SELECT
+        COALESCE(r.nome,'Sem rota') AS rota,
+        COUNT(mp.id) AS total_pedidos,
+        SUM(CASE WHEN mp.valor_pedido IS NOT NULL AND mp.valor_pedido > 0 THEN 1 ELSE 0 END) AS pedidos_com_valor,
+        COALESCE(SUM(mp.valor_pedido), 0) AS valor_total,
+        ROUND(COALESCE(AVG(CASE WHEN mp.valor_pedido > 0 THEN mp.valor_pedido END), 0), 2) AS ticket_medio
+    FROM otif_mapas m
+    LEFT JOIN otif_mapa_pedidos mp ON mp.mapa_id = m.id
+    LEFT JOIN rotas r ON m.rota_id = r.id
+    WHERE m.data_entrega BETWEEN ? AND ?
+    GROUP BY m.rota_id, r.nome
+    ORDER BY ticket_medio DESC
+");
+$ticket_rota->execute([$di,$df]); $ticket_rota = $ticket_rota->fetchAll();
+
+/* ── 9. Top motivos de divergência ──────────────────────────── */
+$top_div = $pdo->prepare("
+    SELECT COALESCE(NULLIF(TRIM(d.motivo_outro),''), om.nome, 'Não especificado') AS motivo,
+           SUM(d.quantidade) AS total
+    FROM otif_mapa_divergencias d
+    LEFT JOIN otif_motivos_divergencia om ON d.motivo_id=om.id
+    JOIN otif_mapas m ON d.mapa_id=m.id
+    WHERE m.data_entrega BETWEEN ? AND ?
+    GROUP BY motivo ORDER BY total DESC LIMIT 8
+");
+$top_div->execute([$di,$df]); $top_div = $top_div->fetchAll();
+
+/* ── 10. Análise de frete ────────────────────────────────────── */
+$frete_mapas = $pdo->prepare("
+    SELECT numero_mapa, valor_total, valor_frete,
+           ROUND(valor_frete/NULLIF(valor_total,0)*100,2) AS pct_frete,
+           data_entrega
+    FROM otif_mapas
+    WHERE data_entrega BETWEEN ? AND ?
+      AND valor_total > 0 AND valor_frete > 0
+    ORDER BY pct_frete DESC LIMIT 10
+");
+$frete_mapas->execute([$di,$df]); $frete_mapas = $frete_mapas->fetchAll();
+
+/* ── Prepara JSON para Chart.js ──────────────────────────────── */
 $date_range = [];
 $d = new DateTime($di); $end = new DateTime($df);
 while ($d <= $end) { $date_range[] = $d->format('Y-m-d'); $d->modify('+1 day'); }
 $labels_js = json_encode(array_map(fn($d) => date('d/m', strtotime($d)), $date_range));
 
-function cfgOtif(PDO $pdo, string $k, $def) {
-    $s=$pdo->prepare("SELECT valor FROM configuracoes WHERE chave=?"); $s->execute([$k]); $v=$s->fetchColumn(); return $v!==false?$v:$def;
-}
-$otif_meta   = (float)cfgOtif($pdo,'otif_meta_pct',95);
-$otif_alerta = (float)cfgOtif($pdo,'otif_alerta_pct',85);
-$otif_critico= (float)cfgOtif($pdo,'otif_critico_pct',70);
+$by_dia       = array_column($evol, null, 'dia');
+$data_pct     = json_encode(array_map(fn($d) => isset($by_dia[$d]) ? (float)$by_dia[$d]['pct'] : null, $date_range));
+$data_ent     = json_encode(array_map(fn($d) => isset($by_dia[$d]) ? (int)$by_dia[$d]['entregas'] : 0, $date_range));
+$data_div     = json_encode(array_map(fn($d) => isset($by_dia[$d]) ? (int)$by_dia[$d]['diverg'] : 0, $date_range));
+$meta_line    = json_encode(array_fill(0, count($date_range), $otif_meta));
+$alerta_line  = json_encode(array_fill(0, count($date_range), $otif_alerta));
 
-$geral = $pdo->prepare("SELECT ROUND((SUM(total_entregas)-SUM(total_divergencias))/NULLIF(SUM(total_entregas),0)*100,1) AS pct, SUM(total_entregas) AS entregas, SUM(total_divergencias) AS diverg, COUNT(*) AS mapas, COALESCE(SUM(valor_total),0) AS total_valor, COALESCE(SUM(valor_frete),0) AS total_frete FROM otif_mapas WHERE data_entrega BETWEEN ? AND ?");
-$geral->execute([$di,$df]); $geral=$geral->fetch();
-$otif_pct=(float)($geral['pct']??0);
-$otif_cor=$otif_pct>=$otif_meta?'emerald':($otif_pct>=$otif_alerta?'yellow':'red');
-$pct_frete_geral=$geral['total_valor']>0?round($geral['total_frete']/$geral['total_valor']*100,2):null;
+// Pizza rotas
+$rota_pizza_labels = json_encode(array_map(fn($r) => mb_substr($r['rota'],0,20), $por_rota));
+$rota_pizza_pct    = json_encode(array_map(fn($r) => (float)$r['pct'], $por_rota));
+$rota_pizza_ent    = json_encode(array_map(fn($r) => (int)$r['entregas'], $por_rota));
+$rota_pizza_div    = json_encode(array_map(fn($r) => (int)$r['diverg'], $por_rota));
 
-$evol=$pdo->prepare("SELECT data_entrega AS dia, ROUND((SUM(total_entregas)-SUM(total_divergencias))/NULLIF(SUM(total_entregas),0)*100,1) AS pct, SUM(total_entregas) AS entregas, SUM(total_divergencias) AS diverg FROM otif_mapas WHERE data_entrega BETWEEN ? AND ? GROUP BY dia ORDER BY dia");
-$evol->execute([$di,$df]); $evol=$evol->fetchAll();
+// Pizza motoristas
+$motor_pizza_labels = json_encode(array_map(fn($m) => mb_substr($m['motorista'],0,14), $por_motor));
+$motor_pizza_pct    = json_encode(array_map(fn($m) => (float)$m['pct'], $por_motor));
+$motor_pizza_ent    = json_encode(array_map(fn($m) => (int)$m['entregas'], $por_motor));
+$motor_pizza_div    = json_encode(array_map(fn($m) => (int)$m['diverg'], $por_motor));
 
-$por_rota=$pdo->prepare("SELECT COALESCE(r.nome,'Sem rota') AS rota, ROUND((SUM(m.total_entregas)-SUM(m.total_divergencias))/NULLIF(SUM(m.total_entregas),0)*100,1) AS pct, SUM(m.total_entregas) AS entregas, SUM(m.total_divergencias) AS diverg, COUNT(*) AS mapas FROM otif_mapas m LEFT JOIN rotas r ON m.rota_id=r.id WHERE m.data_entrega BETWEEN ? AND ? GROUP BY m.rota_id,r.nome ORDER BY pct ASC LIMIT 10");
-$por_rota->execute([$di,$df]); $por_rota=$por_rota->fetchAll();
+// Ticket médio por rota (barras)
+$ticket_labels = json_encode(array_map(fn($r) => mb_substr($r['rota'],0,18), $ticket_rota));
+$ticket_data   = json_encode(array_map(fn($r) => round((float)$r['ticket_medio'],2), $ticket_rota));
+$ticket_qtd    = json_encode(array_map(fn($r) => (int)$r['total_pedidos'], $ticket_rota));
 
-$por_motor=$pdo->prepare("SELECT COALESCE(mt.nome,'Sem motorista') AS motorista, COALESCE(mt.placa,'—') AS placa, ROUND((SUM(m.total_entregas)-SUM(m.total_divergencias))/NULLIF(SUM(m.total_entregas),0)*100,1) AS pct, SUM(m.total_entregas) AS entregas, SUM(m.total_divergencias) AS diverg, COUNT(*) AS mapas, COALESCE(SUM(m.valor_total),0) AS total_valor, COALESCE(SUM(m.valor_frete),0) AS total_frete FROM otif_mapas m LEFT JOIN motoristas mt ON m.motorista_id=mt.id WHERE m.data_entrega BETWEEN ? AND ? GROUP BY m.motorista_id,mt.nome,mt.placa ORDER BY pct DESC LIMIT 10");
-$por_motor->execute([$di,$df]); $por_motor=$por_motor->fetchAll();
+// Motivos divergência
+$div_labels = json_encode(array_map(fn($d) => mb_substr($d['motivo'],0,30), $top_div));
+$div_data   = json_encode(array_column($top_div,'total'));
 
-$top_div=$pdo->prepare("SELECT COALESCE(NULLIF(TRIM(d.motivo_outro),''),om.nome,'Não especificado') AS motivo, SUM(d.quantidade) AS total FROM otif_mapa_divergencias d LEFT JOIN otif_motivos_divergencia om ON d.motivo_id=om.id JOIN otif_mapas m ON d.mapa_id=m.id WHERE m.data_entrega BETWEEN ? AND ? GROUP BY motivo ORDER BY total DESC LIMIT 6");
-$top_div->execute([$di,$df]); $top_div=$top_div->fetchAll();
-
-$frete_mapas=$pdo->prepare("SELECT numero_mapa, valor_total, valor_frete, ROUND(valor_frete/NULLIF(valor_total,0)*100,2) AS pct_frete, data_entrega FROM otif_mapas WHERE data_entrega BETWEEN ? AND ? AND valor_total>0 AND valor_frete>0 ORDER BY pct_frete DESC LIMIT 10");
-$frete_mapas->execute([$di,$df]); $frete_mapas=$frete_mapas->fetchAll();
-
-$by_dia=array_column($evol,null,'dia');
-$data_pct     =json_encode(array_map(fn($d)=>isset($by_dia[$d])?(float)$by_dia[$d]['pct']:null,$date_range));
-$data_entregas=json_encode(array_map(fn($d)=>isset($by_dia[$d])?(int)$by_dia[$d]['entregas']:0,$date_range));
-$data_diverg  =json_encode(array_map(fn($d)=>isset($by_dia[$d])?(int)$by_dia[$d]['diverg']:0,$date_range));
-$meta_line    =json_encode(array_fill(0,count($date_range),$otif_meta));
-$alerta_line  =json_encode(array_fill(0,count($date_range),$otif_alerta));
-$rota_labels  =json_encode(array_map(fn($r)=>mb_substr($r['rota'],0,22),$por_rota));
-$rota_pct     =json_encode(array_map(fn($r)=>(float)$r['pct'],$por_rota));
-$rota_colors  =json_encode(array_map(fn($r)=>$r['pct']>=$otif_meta?'rgba(52,211,153,0.75)':($r['pct']>=$otif_alerta?'rgba(234,179,8,0.75)':'rgba(239,68,68,0.75)'),$por_rota));
-$motor_labels =json_encode(array_map(fn($m)=>mb_substr($m['motorista'],0,16),$por_motor));
-$motor_pct    =json_encode(array_map(fn($m)=>(float)$m['pct'],$por_motor));
-$motor_colors =json_encode(array_map(fn($m)=>$m['pct']>=$otif_meta?'rgba(52,211,153,0.75)':($m['pct']>=$otif_alerta?'rgba(234,179,8,0.75)':'rgba(239,68,68,0.75)'),$por_motor));
-$motor_diverg =json_encode(array_map(fn($m)=>(int)$m['diverg'],$por_motor));
-$div_labels   =json_encode(array_map(fn($d)=>mb_substr($d['motivo'],0,28),$top_div));
-$div_data     =json_encode(array_column($top_div,'total'));
+// Paleta de pizzas
+$pizza_colors = json_encode([
+    '#f97316','#3b82f6','#34d399','#f59e0b','#8b5cf6',
+    '#ec4899','#06b6d4','#84cc16','#ef4444','#a78bfa',
+    '#fb923c','#60a5fa'
+]);
 
 include 'includes/header.php';
 ?>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 
+<!-- ══ Cabeçalho ══════════════════════════════════════════════ -->
 <div class="flex flex-wrap justify-between items-center gap-3 mb-5">
     <div class="flex items-center gap-2">
-        <a href="/otif.php" class="text-gray-500 hover:text-gray-300 text-sm"><i class="fas fa-arrow-left mr-1"></i>OTIF</a>
+        <a href="/otif.php" class="text-gray-500 hover:text-gray-300 text-sm transition">
+            <i class="fas fa-arrow-left mr-1"></i>OTIF
+        </a>
         <span class="text-gray-700">/</span>
-        <h1 class="text-xl font-black text-emerald-400 flex items-center gap-2"><i class="fas fa-chart-bar"></i> Dashboard OTIF</h1>
+        <h1 class="text-xl font-black text-emerald-400 flex items-center gap-2">
+            <i class="fas fa-chart-bar"></i> Dashboard OTIF
+        </h1>
     </div>
     <div class="flex flex-wrap gap-2 items-center">
         <?php foreach(['7d'=>'7 dias','15d'=>'15 dias','mes'=>'Mês'] as $r=>$rl): ?>
-        <a href="?range=<?=$r?>" class="px-3 py-1.5 rounded-xl text-xs font-medium transition <?=$range===$r?'bg-[var(--primary)] text-black':'bg-gray-800 hover:bg-gray-700 text-gray-400'?>"><?=$rl?></a>
+        <a href="?range=<?=$r?>"
+           class="px-3 py-1.5 rounded-xl text-xs font-medium transition <?=$range===$r?'bg-[var(--primary)] text-black':'bg-gray-800 hover:bg-gray-700 text-gray-400'?>">
+            <?=$rl?>
+        </a>
         <?php endforeach; ?>
         <form method="GET" class="flex gap-1.5 items-center">
             <input type="hidden" name="range" value="custom">
@@ -90,21 +273,48 @@ include 'includes/header.php';
     </div>
 </div>
 
-<!-- Semáforo -->
-<div class="glass-card border-2 rounded-2xl p-5 mb-5 flex flex-wrap items-center gap-5 <?=$otif_cor==='emerald'?'border-emerald-700':($otif_cor==='yellow'?'border-yellow-700':'border-red-700 blink-urgent')?>">
-    <div>
-        <p class="text-xs text-gray-500 mb-1">OTIF do Período</p>
-        <p class="text-5xl font-black <?=$otif_cor==='emerald'?'text-emerald-400':($otif_cor==='yellow'?'text-yellow-400':'text-red-400')?>"><?=$otif_pct?>%</p>
-        <p class="text-sm font-bold mt-1 <?=$otif_cor==='emerald'?'text-emerald-600':($otif_cor==='yellow'?'text-yellow-600':'text-red-600')?>"><?=$otif_cor==='emerald'?'✅ Acima da meta':($otif_cor==='yellow'?'⚠️ Em alerta':'🔴 Situação crítica')?></p>
+<!-- ══ 1. Semáforo + KPIs ══════════════════════════════════════ -->
+<div class="glass-card border-2 rounded-2xl p-5 mb-5 flex flex-wrap items-center gap-5
+     <?=$otif_cor==='emerald'?'border-emerald-700':($otif_cor==='yellow'?'border-yellow-700':'border-red-700 blink-urgent')?>">
+    <!-- % grande -->
+    <div class="flex-shrink-0">
+        <p class="text-xs text-gray-500 mb-1">OTIF do Período · <?=$di_label?> → <?=$df_label?></p>
+        <p class="text-6xl font-black leading-none <?=$otif_cor==='emerald'?'text-emerald-400':($otif_cor==='yellow'?'text-yellow-400':'text-red-400')?>">
+            <?=$otif_pct?>%
+        </p>
+        <p class="text-sm font-bold mt-1 <?=$otif_cor==='emerald'?'text-emerald-600':($otif_cor==='yellow'?'text-yellow-600':'text-red-600')?>">
+            <?=$otif_cor==='emerald'?'✅ Acima da meta':($otif_cor==='yellow'?'⚠️ Em alerta':'🔴 Situação crítica')?>
+        </p>
     </div>
-    <div class="flex gap-5 flex-wrap">
-        <?php foreach([['Mapas',$geral['mapas'],'text-gray-300'],['Entregas',$geral['entregas'],'text-blue-400'],['Divergências',$geral['diverg'],'text-red-400']] as [$l,$v,$c]): ?>
-        <div class="text-center"><p class="text-xs text-gray-500"><?=$l?></p><p class="text-2xl font-black <?=$c?>"><?=$v?></p></div>
+
+    <!-- KPIs -->
+    <div class="flex gap-4 flex-wrap">
+        <?php foreach([
+            ['Mapas',      $geral['mapas'],    'text-gray-300'],
+            ['Entregas',   $geral['entregas'], 'text-blue-400'],
+            ['Divergências',$geral['diverg'],  'text-red-400'],
+            ['OK',         (int)$geral['entregas']-(int)$geral['diverg'],'text-emerald-400'],
+        ] as [$l,$v,$c]): ?>
+        <div class="text-center">
+            <p class="text-xs text-gray-500"><?=$l?></p>
+            <p class="text-2xl font-black <?=$c?>"><?=$v?></p>
+        </div>
         <?php endforeach; ?>
+        <?php if($geral['total_valor']>0): ?>
+        <div class="text-center">
+            <p class="text-xs text-gray-500">Valor Entregue</p>
+            <p class="text-xl font-black text-gray-300">R$ <?=number_format($geral['total_valor'],0,',','.')?></p>
+        </div>
+        <?php endif; ?>
         <?php if($pct_frete_geral!==null): ?>
-        <div class="text-center"><p class="text-xs text-gray-500">% Frete Médio</p><p class="text-2xl font-black <?=$pct_frete_geral>4?'text-red-400':($pct_frete_geral>3?'text-yellow-400':'text-emerald-400')?>"><?=$pct_frete_geral?>%</p></div>
+        <div class="text-center">
+            <p class="text-xs text-gray-500">% Frete Médio</p>
+            <p class="text-xl font-black <?=$pct_frete_geral>4?'text-red-400':($pct_frete_geral>3?'text-yellow-400':'text-emerald-400')?>"><?=$pct_frete_geral?>%</p>
+        </div>
         <?php endif; ?>
     </div>
+
+    <!-- Metas -->
     <div class="ml-auto flex gap-4 text-sm">
         <div class="text-center"><p class="text-xs text-gray-500">Meta</p><p class="font-black text-emerald-400"><?=$otif_meta?>%</p></div>
         <div class="text-center"><p class="text-xs text-gray-500">Alerta</p><p class="font-black text-yellow-400"><?=$otif_alerta?>%</p></div>
@@ -112,30 +322,238 @@ include 'includes/header.php';
     </div>
 </div>
 
-<!-- Evolução + Por rota -->
+<!-- ══ 5. Valor em Risco ═══════════════════════════════════════ -->
+<?php
+$vok  = (float)($valor_risco['valor_ok']  ?? 0);
+$vdiv = (float)($valor_risco['valor_div'] ?? 0);
+$vtot = $vok + $vdiv;
+if ($vtot > 0):
+$pct_em_risco = round($vdiv / $vtot * 100, 1);
+?>
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+    <div class="glass-card rounded-2xl p-4 text-center border border-emerald-800/40">
+        <p class="text-xs text-gray-500 mb-1"><i class="fas fa-check-circle text-emerald-500 mr-1"></i>Valor Entregue OK</p>
+        <p class="text-2xl font-black text-emerald-400">R$ <?=number_format($vok,0,',','.')?></p>
+        <p class="text-xs text-gray-600 mt-0.5"><?=$valor_risco['qtd_ok']?> pedidos</p>
+    </div>
+    <div class="glass-card rounded-2xl p-4 text-center border border-red-800/40">
+        <p class="text-xs text-gray-500 mb-1"><i class="fas fa-triangle-exclamation text-red-400 mr-1"></i>Valor com Divergência</p>
+        <p class="text-2xl font-black text-red-400">R$ <?=number_format($vdiv,0,',','.')?></p>
+        <p class="text-xs text-gray-600 mt-0.5"><?=$valor_risco['qtd_div']?> pedidos · <?=$pct_em_risco?>% do total</p>
+    </div>
+    <div class="glass-card rounded-2xl p-4 text-center border border-blue-800/40">
+        <p class="text-xs text-gray-500 mb-1"><i class="fas fa-dollar-sign text-blue-400 mr-1"></i>Total com Valor</p>
+        <p class="text-2xl font-black text-blue-400">R$ <?=number_format($vtot,0,',','.')?></p>
+        <p class="text-xs text-gray-600 mt-0.5"><?=(int)$valor_risco['qtd_ok']+(int)$valor_risco['qtd_div']?> pedidos</p>
+    </div>
+</div>
+<?php endif; ?>
+
+<!-- ══ 2. Evolução Diária ══════════════════════════════════════ -->
+<div class="glass-card rounded-2xl p-5 mb-5">
+    <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+        <i class="fas fa-calendar-days text-emerald-400"></i> Evolução Diária
+    </h2>
+    <div style="position:relative;height:240px"><canvas id="chartEvol"></canvas></div>
+</div>
+
+<!-- ══ 3. OTIF por Rota ════════════════════════════════════════ -->
+<div class="glass-card rounded-2xl p-5 mb-5">
+    <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+        <i class="fas fa-route text-orange-400"></i> OTIF por Rota
+    </h2>
+    <?php if(empty($por_rota)): ?>
+    <p class="text-gray-600 text-sm text-center py-8">Nenhum dado no período.</p>
+    <?php else: ?>
+    <?php
+    $cores_pizza = ['#f97316','#3b82f6','#34d399','#f59e0b','#8b5cf6','#ec4899','#06b6d4','#84cc16','#ef4444','#a78bfa','#fb923c','#60a5fa'];
+    ?>
+    <div class="flex flex-col md:flex-row items-start gap-6">
+        <!-- Pizza -->
+        <div class="flex-shrink-0 flex justify-center w-full md:w-auto">
+            <div style="position:relative;width:220px;height:220px">
+                <canvas id="chartRotaPizza"></canvas>
+            </div>
+        </div>
+        <!-- Legenda em grid -->
+        <div class="flex-1 w-full">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2">
+                <?php foreach($por_rota as $i=>$r):
+                    $c     = $cores_pizza[$i % count($cores_pizza)];
+                    $pct_r = (float)$r['pct'];
+                    $cor_r = $pct_r>=$otif_meta?'text-emerald-400':($pct_r>=$otif_alerta?'text-yellow-400':'text-red-400');
+                    $ok_r  = (int)$r['entregas'] - (int)$r['diverg'];
+                ?>
+                <div class="flex items-center gap-3 py-1.5 border-b border-gray-700/40">
+                    <span class="w-3 h-3 rounded-full flex-shrink-0" style="background:<?=$c?>"></span>
+                    <span class="text-gray-300 text-xs truncate flex-1 font-medium" title="<?=htmlspecialchars($r['rota'])?>"><?=htmlspecialchars(mb_substr($r['rota'],0,22))?></span>
+                    <span class="font-black text-sm <?=$cor_r?> flex-shrink-0"><?=$pct_r?>%</span>
+                    <div class="flex-shrink-0 text-right text-[11px] leading-tight text-gray-500 min-w-[70px]">
+                        <div><span class="text-blue-400 font-semibold"><?=$r['entregas']?></span> entregas</div>
+                        <div><span class="<?=$r['diverg']>0?'text-red-400 font-semibold':'text-gray-600'?>"><?=$r['diverg']?></span> div.</div>
+                    </div>
+                </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
+</div>
+
+<!-- ══ 4. OTIF por Motorista ══════════════════════════════════ -->
+<div class="glass-card rounded-2xl p-5 mb-5">
+    <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+        <i class="fas fa-id-card text-blue-400"></i> OTIF por Motorista
+    </h2>
+    <?php if(empty($por_motor)): ?>
+    <p class="text-gray-600 text-sm text-center py-8">Nenhum mapa com motorista no período.</p>
+    <?php else: ?>
+    <div class="flex flex-col md:flex-row items-start gap-6">
+        <!-- Pizza -->
+        <div class="flex-shrink-0 flex justify-center w-full md:w-auto">
+            <div style="position:relative;width:220px;height:220px">
+                <canvas id="chartMotorPizza"></canvas>
+            </div>
+        </div>
+        <!-- Legenda em grid -->
+        <div class="flex-1 w-full">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2">
+                <?php foreach($por_motor as $i=>$mt):
+                    $c     = $cores_pizza[$i % count($cores_pizza)];
+                    $pct_m = (float)$mt['pct'];
+                    $cor_m = $pct_m>=$otif_meta?'text-emerald-400':($pct_m>=$otif_alerta?'text-yellow-400':'text-red-400');
+                ?>
+                <div class="flex items-center gap-3 py-1.5 border-b border-gray-700/40">
+                    <span class="w-3 h-3 rounded-full flex-shrink-0" style="background:<?=$c?>"></span>
+                    <div class="flex-1 min-w-0">
+                        <div class="text-gray-300 text-xs font-medium truncate" title="<?=htmlspecialchars($mt['motorista'])?>"><?=htmlspecialchars(mb_substr($mt['motorista'],0,22))?></div>
+                        <div class="font-mono text-[10px] text-gray-600"><?=htmlspecialchars($mt['placa'])?></div>
+                    </div>
+                    <span class="font-black text-sm <?=$cor_m?> flex-shrink-0"><?=$pct_m?>%</span>
+                    <div class="flex-shrink-0 text-right text-[11px] leading-tight text-gray-500 min-w-[70px]">
+                        <div><span class="text-blue-400 font-semibold"><?=$mt['entregas']?></span> entregas</div>
+                        <div><span class="<?=$mt['diverg']>0?'text-red-400 font-semibold':'text-gray-600'?>"><?=$mt['diverg']?></span> div.</div>
+                    </div>
+                </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
+</div>
+
+<!-- ══ 6+7. Clientes: divergências + volume ══════════════════ -->
+<?php if(!empty($top_cli_div) || !empty($top_cli_vol)): ?>
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
+
+    <!-- Top clientes com divergências -->
+    <?php if(!empty($top_cli_div)): ?>
+    <div class="glass-card rounded-2xl p-5">
+        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+            <i class="fas fa-triangle-exclamation text-red-400"></i> Clientes com Mais Divergências
+        </h2>
+        <div class="space-y-2">
+            <?php foreach($top_cli_div as $i=>$cli):
+                $medalhas = ['🥇','🥈','🥉'];
+                $pct_bar  = $top_cli_div[0]['total_div'] > 0 ? round($cli['total_div']/$top_cli_div[0]['total_div']*100) : 0;
+            ?>
+            <div class="flex items-center gap-2">
+                <span class="text-sm w-6 flex-shrink-0 text-center"><?=$medalhas[$i] ?? '<span class="text-gray-600 text-xs font-bold">'.($i+1).'</span>'?></span>
+                <div class="flex-1 min-w-0">
+                    <div class="flex justify-between items-center mb-0.5">
+                        <span class="text-xs text-gray-300 truncate" title="<?=htmlspecialchars($cli['cliente'])?>"><?=htmlspecialchars(mb_substr($cli['cliente'],0,24))?></span>
+                        <span class="text-xs font-black text-red-400 flex-shrink-0 ml-2"><?=$cli['total_div']?> div.</span>
+                    </div>
+                    <div class="w-full bg-gray-700 rounded-full h-1.5">
+                        <div class="bg-red-500 h-1.5 rounded-full" style="width:<?=$pct_bar?>%"></div>
+                    </div>
+                    <?php if($cli['valor_total_div']>0): ?>
+                    <p class="text-[10px] text-gray-600 mt-0.5">R$ <?=number_format($cli['valor_total_div'],0,',','.')?> em divergências</p>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
+    <!-- Top clientes por volume -->
+    <?php if(!empty($top_cli_vol)): ?>
+    <div class="glass-card rounded-2xl p-5">
+        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+            <i class="fas fa-ranking-star text-emerald-400"></i> Maior Volume Entregue
+        </h2>
+        <?php
+        $max_vol = $top_cli_vol[0]['valor_total'] ?? 1;
+        ?>
+        <div class="space-y-2">
+            <?php foreach($top_cli_vol as $i=>$cli):
+                $pct_bar = $max_vol > 0 ? round($cli['valor_total']/$max_vol*100) : 0;
+                $tem_div = $cli['qtd_div'] > 0;
+            ?>
+            <div class="flex items-center gap-2">
+                <span class="text-sm w-6 flex-shrink-0 text-center text-gray-500 font-bold text-xs"><?=$i+1?></span>
+                <div class="flex-1 min-w-0">
+                    <div class="flex justify-between items-center mb-0.5">
+                        <span class="text-xs text-gray-300 truncate" title="<?=htmlspecialchars($cli['cliente'])?>"><?=htmlspecialchars(mb_substr($cli['cliente'],0,24))?></span>
+                        <span class="text-xs font-black text-emerald-400 flex-shrink-0 ml-2">R$ <?=number_format($cli['valor_total'],0,',','.')?></span>
+                    </div>
+                    <div class="w-full bg-gray-700 rounded-full h-1.5">
+                        <div class="bg-emerald-500 h-1.5 rounded-full" style="width:<?=$pct_bar?>%"></div>
+                    </div>
+                    <p class="text-[10px] text-gray-600 mt-0.5">
+                        <?=$cli['total_pedidos']?> pedidos
+                        <?php if($tem_div): ?> · <span class="text-red-500"><?=$cli['qtd_div']?> div.</span><?php endif; ?>
+                    </p>
+                </div>
+            </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+</div>
+<?php endif; ?>
+
+<!-- ══ 9. Top Motivos + 8. Ticket médio ══════════════════════ -->
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
     <div class="glass-card rounded-2xl p-5">
-        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2"><i class="fas fa-calendar-days text-emerald-400"></i> Evolução Diária</h2>
-        <div style="position:relative;height:230px"><canvas id="chartEvol"></canvas></div>
+        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+            <i class="fas fa-ranking-star text-yellow-400"></i> Top Motivos de Divergência
+        </h2>
+        <?php if(empty($top_div)): ?>
+        <p class="text-gray-600 text-center py-8">Sem divergências — OTIF perfeito! ✅</p>
+        <?php else: ?>
+        <div style="position:relative;height:220px"><canvas id="chartDiv"></canvas></div>
+        <?php endif; ?>
     </div>
+
     <div class="glass-card rounded-2xl p-5">
-        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2"><i class="fas fa-route text-emerald-400"></i> OTIF por Rota</h2>
-        <div style="position:relative;height:230px"><canvas id="chartRota"></canvas></div>
+        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+            <i class="fas fa-coins text-amber-400"></i> Ticket Médio por Rota
+        </h2>
+        <p class="text-xs text-gray-500 mb-4">O ticket médio é calculado apenas sobre pedidos com valor cadastrado.</p>
+        <?php if(empty($ticket_rota)): ?>
+        <p class="text-gray-600 text-sm text-center py-8">Dados insuficientes — nenhum pedido com valor registrado no período.</p>
+        <?php else: ?>
+        <div style="position:relative;height:220px"><canvas id="chartTicket"></canvas></div>
+        <?php endif; ?>
     </div>
 </div>
 
-<!-- Por motorista + Frete -->
+<!-- ══ 10+11. Frete + Tabela Motoristas ══════════════════════ -->
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
+    <!-- Análise de frete -->
     <div class="glass-card rounded-2xl p-5">
-        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2"><i class="fas fa-id-card text-emerald-400"></i> OTIF por Motorista</h2>
-        <?php if(empty($por_motor)): ?><p class="text-gray-600 text-center py-8 text-sm">Nenhum mapa com motorista no período.</p><?php else: ?>
-        <div style="position:relative;height:230px"><canvas id="chartMotor"></canvas></div><?php endif; ?>
-    </div>
-    <div class="glass-card rounded-2xl p-5">
-        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2"><i class="fas fa-truck text-orange-400"></i> Análise de Frete (Top % alto)</h2>
-        <?php if(empty($frete_mapas)): ?><p class="text-gray-600 text-center py-8 text-sm">Sem dados de frete no período.</p><?php else: ?>
-        <div class="space-y-2 max-h-52 overflow-y-auto">
-            <?php foreach($frete_mapas as $fm): $fc=$fm['pct_frete']>4?'text-red-400 bg-red-900/30':($fm['pct_frete']>3?'text-yellow-400 bg-yellow-900/30':'text-emerald-400 bg-emerald-900/30'); ?>
+        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+            <i class="fas fa-truck text-orange-400"></i> Análise de Frete (Top % alto)
+        </h2>
+        <?php if(empty($frete_mapas)): ?>
+        <p class="text-gray-600 text-sm text-center py-8">Sem dados de frete no período.</p>
+        <?php else: ?>
+        <div class="space-y-2 max-h-56 overflow-y-auto">
+            <?php foreach($frete_mapas as $fm):
+                $fc = $fm['pct_frete']>4?'text-red-400 bg-red-900/30':($fm['pct_frete']>3?'text-yellow-400 bg-yellow-900/30':'text-emerald-400 bg-emerald-900/30');
+            ?>
             <div class="flex justify-between items-center bg-gray-900/60 rounded-xl px-3 py-2 text-sm">
                 <span class="font-mono font-bold text-white">#<?=htmlspecialchars($fm['numero_mapa'])?></span>
                 <span class="text-gray-500 text-xs"><?=date('d/m',strtotime($fm['data_entrega']))?></span>
@@ -143,32 +561,38 @@ include 'includes/header.php';
                 <span class="px-2 py-0.5 rounded-full text-xs font-black <?=$fc?>"><?=$fm['pct_frete']?>%<?=$fm['pct_frete']>4?' ⚠️':''?></span>
             </div>
             <?php endforeach; ?>
-        </div><?php endif; ?>
+        </div>
+        <?php endif; ?>
     </div>
-</div>
 
-<!-- Divergências + Tabela motoristas -->
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
-    <div class="glass-card rounded-2xl p-5">
-        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2"><i class="fas fa-ranking-star text-emerald-400"></i> Top Motivos de Divergência</h2>
-        <?php if(empty($top_div)): ?><p class="text-gray-600 text-center py-8">Sem divergências — OTIF perfeito! ✅</p><?php else: ?>
-        <div style="position:relative;height:200px"><canvas id="chartDiv"></canvas></div><?php endif; ?>
-    </div>
+    <!-- Tabela motoristas -->
     <div class="glass-card rounded-2xl p-5 overflow-x-auto">
-        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2"><i class="fas fa-table text-emerald-400"></i> Detalhamento por Motorista</h2>
-        <?php if(empty($por_motor)): ?><p class="text-gray-600 text-sm text-center py-4">Nenhum dado disponível.</p><?php else: ?>
+        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+            <i class="fas fa-table text-blue-400"></i> Detalhamento por Motorista
+        </h2>
+        <?php if(empty($por_motor)): ?>
+        <p class="text-gray-600 text-sm text-center py-4">Nenhum dado disponível.</p>
+        <?php else: ?>
         <table class="w-full text-xs">
-            <thead><tr class="text-gray-500 uppercase border-b border-gray-700">
-                <th class="py-2 text-left">Motorista</th><th class="py-2 text-center">Mapas</th><th class="py-2 text-center">Ent.</th><th class="py-2 text-center">Div.</th><th class="py-2 text-center">OTIF</th><th class="py-2 text-right">%Frete</th>
+            <thead><tr class="text-gray-500 uppercase border-b border-gray-700 text-left">
+                <th class="py-2">Motorista</th>
+                <th class="py-2 text-center">Mapas</th>
+                <th class="py-2 text-center">Ent.</th>
+                <th class="py-2 text-center">Div.</th>
+                <th class="py-2 text-center">OTIF</th>
+                <th class="py-2 text-right">%Frete</th>
             </tr></thead>
             <tbody class="divide-y divide-gray-700/50">
             <?php foreach($por_motor as $mt):
-                $mc=(float)$mt['pct']>=$otif_meta?'text-emerald-400':((float)$mt['pct']>=$otif_alerta?'text-yellow-400':'text-red-400');
-                $pf_m=$mt['total_valor']>0?round($mt['total_frete']/$mt['total_valor']*100,1):null;
-                $pfc=$pf_m===null?'text-gray-600':($pf_m>4?'text-red-400':($pf_m>3?'text-yellow-400':'text-emerald-400'));
+                $mc  = (float)$mt['pct']>=$otif_meta?'text-emerald-400':((float)$mt['pct']>=$otif_alerta?'text-yellow-400':'text-red-400');
+                $pf_m= $mt['total_valor']>0 ? round($mt['total_frete']/$mt['total_valor']*100,1) : null;
+                $pfc = $pf_m===null?'text-gray-600':($pf_m>4?'text-red-400':($pf_m>3?'text-yellow-400':'text-emerald-400'));
             ?>
             <tr class="hover:bg-gray-700/30">
-                <td class="py-2"><div class="font-semibold text-gray-200"><?=htmlspecialchars(mb_substr($mt['motorista'],0,14))?></div><div class="font-mono text-gray-600"><?=htmlspecialchars($mt['placa'])?></div></td>
+                <td class="py-2">
+                    <div class="font-semibold text-gray-200"><?=htmlspecialchars(mb_substr($mt['motorista'],0,14))?></div>
+                    <div class="font-mono text-gray-600"><?=htmlspecialchars($mt['placa'])?></div>
+                </td>
                 <td class="py-2 text-center text-gray-300"><?=$mt['mapas']?></td>
                 <td class="py-2 text-center text-blue-400"><?=$mt['entregas']?></td>
                 <td class="py-2 text-center text-red-400"><?=$mt['diverg']?></td>
@@ -177,36 +601,203 @@ include 'includes/header.php';
             </tr>
             <?php endforeach; ?>
             </tbody>
-        </table><?php endif; ?>
+        </table>
+        <?php endif; ?>
     </div>
 </div>
 
+<!-- ══ Scripts ════════════════════════════════════════════════ -->
 <script>
-Chart.defaults.color='#94a3b8'; Chart.defaults.borderColor='rgba(255,255,255,0.06)'; Chart.defaults.font.family="'Segoe UI',Arial,sans-serif";
-const labels=<?=$labels_js?>;
-new Chart(document.getElementById('chartEvol').getContext('2d'),{type:'bar',data:{labels,datasets:[
-    {label:'Entregas',data:<?=$data_entregas?>,backgroundColor:'rgba(96,165,250,0.5)',borderColor:'#60a5fa',borderWidth:1,borderRadius:3,order:2},
-    {label:'Divergências',data:<?=$data_diverg?>,backgroundColor:'rgba(239,68,68,0.5)',borderColor:'#ef4444',borderWidth:1,borderRadius:3,order:2},
-    {label:'OTIF %',data:<?=$data_pct?>,type:'line',borderColor:'#34d399',borderWidth:2.5,pointRadius:4,tension:0.3,fill:false,spanGaps:true,yAxisID:'yPct',order:1},
-    {label:'Meta',data:<?=$meta_line?>,type:'line',borderColor:'rgba(52,211,153,0.35)',borderWidth:1.5,borderDash:[6,4],pointRadius:0,fill:false,yAxisID:'yPct'},
-    {label:'Alerta',data:<?=$alerta_line?>,type:'line',borderColor:'rgba(234,179,8,0.3)',borderWidth:1,borderDash:[3,3],pointRadius:0,fill:false,yAxisID:'yPct'},
-]},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
-    plugins:{legend:{position:'top',labels:{boxWidth:10,font:{size:9}}}},
-    scales:{y:{ticks:{font:{size:9},stepSize:1},grid:{color:'rgba(255,255,255,0.04)'}},yPct:{position:'right',min:0,max:100,ticks:{callback:v=>v+'%',font:{size:9}},grid:{display:false}},x:{ticks:{font:{size:9},maxRotation:45}}}}});
-new Chart(document.getElementById('chartRota').getContext('2d'),{type:'bar',data:{labels:<?=$rota_labels?>,datasets:[
-    {label:'OTIF %',data:<?=$rota_pct?>,backgroundColor:<?=$rota_colors?>,borderWidth:0,borderRadius:4},
-    {label:'Meta',data:Array(<?=count($por_rota)?>).fill(<?=$otif_meta?>),type:'line',borderColor:'rgba(52,211,153,0.5)',borderWidth:2,borderDash:[5,3],pointRadius:0,fill:false}
-]},options:{responsive:true,maintainAspectRatio:false,indexAxis:'y',plugins:{legend:{position:'top',labels:{boxWidth:10,font:{size:9}}}},scales:{x:{min:0,max:100,ticks:{callback:v=>v+'%',font:{size:9}}},y:{ticks:{font:{size:9}}}}}});
-<?php if(!empty($por_motor)):?>
-new Chart(document.getElementById('chartMotor').getContext('2d'),{type:'bar',data:{labels:<?=$motor_labels?>,datasets:[
-    {label:'OTIF %',data:<?=$motor_pct?>,backgroundColor:<?=$motor_colors?>,borderWidth:0,borderRadius:4},
-    {label:'Divergências',data:<?=$motor_diverg?>,backgroundColor:'rgba(239,68,68,0.5)',borderColor:'#ef4444',borderWidth:1,borderRadius:3,yAxisID:'yDiv'},
-]},options:{responsive:true,maintainAspectRatio:false,indexAxis:'y',interaction:{mode:'index',intersect:false},plugins:{legend:{position:'top',labels:{boxWidth:10,font:{size:9}}}},scales:{y:{ticks:{font:{size:9}}},yDiv:{position:'right',display:false}}}});
-<?php endif;?>
-<?php if(!empty($top_div)):?>
-new Chart(document.getElementById('chartDiv').getContext('2d'),{type:'bar',data:{labels:<?=$div_labels?>,datasets:[
-    {label:'Ocorrências',data:<?=$div_data?>,backgroundColor:['rgba(234,179,8,0.75)','rgba(148,163,184,0.7)','rgba(180,83,9,0.7)','rgba(99,102,241,0.65)','rgba(100,116,139,0.55)','rgba(239,68,68,0.55)'],borderWidth:0,borderRadius:4}
-]},options:{responsive:true,maintainAspectRatio:false,indexAxis:'y',plugins:{legend:{display:false}},scales:{y:{ticks:{font:{size:9}}},x:{ticks:{font:{size:9}}}}}});
-<?php endif;?>
+Chart.defaults.color = '#94a3b8';
+Chart.defaults.borderColor = 'rgba(255,255,255,0.06)';
+Chart.defaults.font.family = "'Segoe UI',Arial,sans-serif";
+
+const PIZZA_COLORS = <?= $pizza_colors ?>;
+const OTIF_META    = <?= $otif_meta ?>;
+const OTIF_ALERTA  = <?= $otif_alerta ?>;
+
+// ── Evolução Diária ────────────────────────────────────────────
+new Chart(document.getElementById('chartEvol'), {
+    type: 'bar',
+    data: {
+        labels: <?=$labels_js?>,
+        datasets: [
+            {
+                label: 'Entregas',
+                data: <?=$data_ent?>,
+                backgroundColor: 'rgba(96,165,250,0.5)',
+                borderColor: '#60a5fa', borderWidth: 1, borderRadius: 3, order: 2,
+            },
+            {
+                label: 'Divergências',
+                data: <?=$data_div?>,
+                backgroundColor: 'rgba(239,68,68,0.5)',
+                borderColor: '#ef4444', borderWidth: 1, borderRadius: 3, order: 2,
+            },
+            {
+                label: 'OTIF %',
+                data: <?=$data_pct?>,
+                type: 'line', borderColor: '#34d399', borderWidth: 2.5,
+                pointRadius: 4, tension: 0.3, fill: false, spanGaps: true,
+                yAxisID: 'yPct', order: 1,
+            },
+            {
+                label: 'Meta <?=$otif_meta?>%',
+                data: <?=$meta_line?>,
+                type: 'line', borderColor: 'rgba(52,211,153,.35)',
+                borderWidth: 1.5, borderDash: [6,4], pointRadius: 0,
+                fill: false, yAxisID: 'yPct',
+            },
+            {
+                label: 'Alerta <?=$otif_alerta?>%',
+                data: <?=$alerta_line?>,
+                type: 'line', borderColor: 'rgba(234,179,8,.3)',
+                borderWidth: 1, borderDash: [3,3], pointRadius: 0,
+                fill: false, yAxisID: 'yPct',
+            },
+        ]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 9 } } } },
+        scales: {
+            y:    { ticks: { font: { size: 9 }, stepSize: 1 }, grid: { color: 'rgba(255,255,255,.04)' } },
+            yPct: { position: 'right', min: 0, max: 100, ticks: { callback: v => v+'%', font: { size: 9 } }, grid: { display: false } },
+            x:    { ticks: { font: { size: 9 }, maxRotation: 45 } }
+        }
+    }
+});
+
+<?php if(!empty($por_rota)): ?>
+// ── Pizza Rotas ────────────────────────────────────────────────
+new Chart(document.getElementById('chartRotaPizza'), {
+    type: 'doughnut',
+    data: {
+        labels: <?=$rota_pizza_labels?>,
+        datasets: [{
+            data: <?=$rota_pizza_ent?>,
+            backgroundColor: PIZZA_COLORS.slice(0, <?=count($por_rota)?>),
+            borderWidth: 2, borderColor: '#1e293b',
+        }]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false, cutout: '58%',
+        plugins: {
+            legend: { display: false },
+            tooltip: {
+                callbacks: {
+                    label: (ctx) => {
+                        const pcts = <?=$rota_pizza_pct?>;
+                        const divs = <?=$rota_pizza_div?>;
+                        return [
+                            ` Entregas: ${ctx.parsed}`,
+                            ` OTIF: ${pcts[ctx.dataIndex]}%`,
+                            ` Divergências: ${divs[ctx.dataIndex]}`,
+                        ];
+                    }
+                }
+            }
+        }
+    }
+});
+<?php endif; ?>
+
+<?php if(!empty($por_motor)): ?>
+// ── Pizza Motoristas ───────────────────────────────────────────
+new Chart(document.getElementById('chartMotorPizza'), {
+    type: 'doughnut',
+    data: {
+        labels: <?=$motor_pizza_labels?>,
+        datasets: [{
+            data: <?=$motor_pizza_ent?>,
+            backgroundColor: PIZZA_COLORS.slice(0, <?=count($por_motor)?>),
+            borderWidth: 2, borderColor: '#1e293b',
+        }]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false, cutout: '58%',
+        plugins: {
+            legend: { display: false },
+            tooltip: {
+                callbacks: {
+                    label: (ctx) => {
+                        const pcts = <?=$motor_pizza_pct?>;
+                        const divs = <?=$motor_pizza_div?>;
+                        return [
+                            ` Entregas: ${ctx.parsed}`,
+                            ` OTIF: ${pcts[ctx.dataIndex]}%`,
+                            ` Divergências: ${divs[ctx.dataIndex]}`,
+                        ];
+                    }
+                }
+            }
+        }
+    }
+});
+<?php endif; ?>
+
+<?php if(!empty($top_div)): ?>
+// ── Top Motivos Divergência ────────────────────────────────────
+new Chart(document.getElementById('chartDiv'), {
+    type: 'bar',
+    data: {
+        labels: <?=$div_labels?>,
+        datasets: [{
+            label: 'Ocorrências',
+            data: <?=$div_data?>,
+            backgroundColor: ['rgba(234,179,8,.75)','rgba(148,163,184,.7)','rgba(180,83,9,.7)',
+                              'rgba(99,102,241,.65)','rgba(100,116,139,.55)','rgba(239,68,68,.55)',
+                              'rgba(249,115,22,.65)','rgba(52,211,153,.55)'],
+            borderWidth: 0, borderRadius: 4,
+        }]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false, indexAxis: 'y',
+        plugins: { legend: { display: false } },
+        scales: {
+            y: { ticks: { font: { size: 9 } } },
+            x: { ticks: { font: { size: 9 }, stepSize: 1 } }
+        }
+    }
+});
+<?php endif; ?>
+
+<?php if(!empty($ticket_rota)): ?>
+// ── Ticket Médio por Rota ──────────────────────────────────────
+new Chart(document.getElementById('chartTicket'), {
+    type: 'bar',
+    data: {
+        labels: <?=$ticket_labels?>,
+        datasets: [
+            {
+                label: 'Ticket Médio (R$)',
+                data: <?=$ticket_data?>,
+                backgroundColor: 'rgba(251,191,36,.65)',
+                borderColor: '#fbbf24', borderWidth: 1, borderRadius: 4, order: 2,
+            },
+            {
+                label: 'Qtd Pedidos',
+                data: <?=$ticket_qtd?>,
+                type: 'line',
+                borderColor: 'rgba(96,165,250,.7)',
+                borderWidth: 2, pointRadius: 4, tension: 0.2,
+                fill: false, yAxisID: 'yQtd', order: 1,
+            },
+        ]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 9 } } } },
+        scales: {
+            y:    { ticks: { callback: v => 'R$ '+v.toLocaleString('pt-BR'), font: { size: 9 } } },
+            yQtd: { position: 'right', ticks: { stepSize: 1, font: { size: 9 } }, grid: { display: false } },
+            x:    { ticks: { font: { size: 9 }, maxRotation: 30 } }
+        }
+    }
+});
+<?php endif; ?>
 </script>
+
 <?php include 'includes/footer.php'; ?>

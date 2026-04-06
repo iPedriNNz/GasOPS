@@ -1,47 +1,79 @@
 <?php
 /**
- * dashboard_geral.php — Dashboard Principal (TV)
+ * dashboard_geral.php — Dashboard Principal
  *
- * Rebuild completo — sem cards topo, somente gráficos Chart.js
- * Modo TV: fullscreen sem header/nav
- * Ticker: barra de alertas no rodapé
- * Auto-refresh: configurável em configuracoes (dashboard_refresh_segundos)
+ * Layout (ordem):
+ *  1. OTIF Diário — dois gráficos lado a lado:
+ *     a) Entregas totais × Divergências (período filtrado)
+ *     b) Entregas por Mapa × Divergências — D-1 fixo (sempre ontem)
+ *  2. Mapas do dia (cadastrados hoje)
+ *  3. Devoluções
+ *  4. Status de Pedidos
+ *  5. Top Motivos
  *
- * Gráficos:
- *  - OTIF: linha (evolução diária) + linha de meta — gauge semáforo
- *  - Devoluções: barras (valor diário) + linha de meta em R$
- *  - Status Geral: doughnut por área
- *  - Top 3 motivos: cancelamentos, devoluções, OTIF (medalhas)
+ * Filtro padrão: mensal (redireciona para custom com 1º até hoje)
+ * Gráfico D-1: não responde ao filtro — sempre D-1
  */
 require_once 'includes/config.php';
 if (!isset($_SESSION['user_id'])) {
     header('Location: index.php'); exit;
 }
 if (!in_array($_SESSION['role'], ['admin', 'gestor'])) {
-    // Expedição -> todos_pedidos, vendedor -> meus_agendamentos
     $dest = $_SESSION['role'] === 'vendedor' ? 'meus_agendamentos.php' : 'todos_pedidos.php';
     header("Location: $dest"); exit;
 }
 
-/* ── Range de datas ──────────────────────────────────────────── */
-$range_default = 'mes';
-$range = $_GET['range'] ?? $range_default;
+/* ── Redireciona para custom mensal se nenhum range informado ── */
+if (!isset($_GET['range'])) {
+    $ini_mes = date('Y-m-01');
+    $fim_mes = date('Y-m-t');
+    header("Location: dashboard_geral.php?range=custom&ini={$ini_mes}&fim={$fim_mes}");
+    exit;
+}
+
+/* ── Range de datas (filtro principal) ──────────────────────── */
+$range = $_GET['range'] ?? 'custom';
 switch ($range) {
     case '7d':  $di = date('Y-m-d', strtotime('-6 days')); $df = date('Y-m-d'); break;
     case '15d': $di = date('Y-m-d', strtotime('-14 days')); $df = date('Y-m-d'); break;
     case 'mes': $di = date('Y-m-01'); $df = date('Y-m-d'); break;
     default:
         $di = $_GET['ini'] ?? date('Y-m-01');
-        $df = $_GET['fim'] ?? date('Y-m-d');
+        $df = $_GET['fim'] ?? date('Y-m-t');
         $range = 'custom';
 }
-// Sanitize
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $di)) $di = date('Y-m-01');
-if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $df)) $df = date('Y-m-d');
+if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $df)) $df = date('Y-m-t');
 $di_label = date('d/m/Y', strtotime($di));
 $df_label = date('d/m/Y', strtotime($df));
 
-/* ── Helper: busca config ────────────────────────────────────── */
+/* ── D-1 fixo para gráfico de mapas (regra fim de semana) ──────
+ * Sábado (6), Domingo (7) e Segunda (1) → mostra dados de Sexta
+ * porque não há entregas no fim de semana.
+ * Mapas da sexta são entregues na segunda, divergências chegam no fim do dia.
+ * Demais dias → D-1 normal (ontem).
+ */
+$dow_hoje = (int)date('N'); // 1=seg … 7=dom
+if ($dow_hoje === 1) {
+    // Segunda → sexta passada (3 dias atrás)
+    $d1 = date('Y-m-d', strtotime('-3 days'));
+    $d1_contexto = 'Sex anterior';
+} elseif ($dow_hoje === 6) {
+    // Sábado → sexta (ontem)
+    $d1 = date('Y-m-d', strtotime('-1 day'));
+    $d1_contexto = 'Sex (ontem)';
+} elseif ($dow_hoje === 7) {
+    // Domingo → sexta (2 dias atrás)
+    $d1 = date('Y-m-d', strtotime('-2 days'));
+    $d1_contexto = 'Sex passada';
+} else {
+    // Dias úteis normais → ontem
+    $d1 = date('Y-m-d', strtotime('-1 day'));
+    $d1_contexto = null;
+}
+$d1_label = date('d/m/Y', strtotime($d1));
+
+/* ── Helpers ─────────────────────────────────────────────────── */
 function cfg(PDO $pdo, string $chave, $default = null) {
     $s = $pdo->prepare("SELECT valor FROM configuracoes WHERE chave=?");
     $s->execute([$chave]);
@@ -68,7 +100,7 @@ $dev_critico_val = (float)($meta_dev['valor_critico'] ?? 1000);
 
 try {
 
-/* ── OTIF: evolução diária ───────────────────────────────────── */
+/* ── OTIF: evolução diária (período filtrado) ────────────────── */
 $otif_evol = $pdo->prepare("
     SELECT data_entrega AS dia,
            SUM(total_entregas) AS entregas,
@@ -80,7 +112,6 @@ $otif_evol = $pdo->prepare("
 ");
 $otif_evol->execute([$di, $df]); $otif_evol = $otif_evol->fetchAll();
 
-// OTIF geral do período
 $otif_geral = $pdo->prepare("
     SELECT ROUND((SUM(total_entregas)-SUM(total_divergencias))/NULLIF(SUM(total_entregas),0)*100,1) AS pct,
            SUM(total_entregas) AS entregas, SUM(total_divergencias) AS diverg
@@ -88,8 +119,31 @@ $otif_geral = $pdo->prepare("
 ");
 $otif_geral->execute([$di, $df]); $otif_geral = $otif_geral->fetch();
 $otif_pct = (float)($otif_geral['pct'] ?? 0);
-// Cor semáforo
 $otif_cor = $otif_pct >= $otif_meta ? 'emerald' : ($otif_pct >= $otif_alerta ? 'yellow' : 'red');
+
+/* ── Mapas D-1: entregas por mapa × divergências ──────────────── */
+$mapas_d1 = [];
+try {
+    $md1 = $pdo->prepare("
+        SELECT m.id, m.numero_mapa, m.total_entregas, m.total_divergencias,
+               rt.nome AS rota_nome, mt.nome AS motorista_nome
+        FROM otif_mapas m
+        LEFT JOIN rotas rt ON m.rota_id = rt.id
+        LEFT JOIN motoristas mt ON m.motorista_id = mt.id
+        WHERE m.data_entrega = ?
+        ORDER BY m.numero_mapa ASC
+    ");
+    $md1->execute([$d1]); $mapas_d1 = $md1->fetchAll();
+} catch (Throwable $e) { $mapas_d1 = []; }
+
+// % OTIF calculado a partir dos mapas do D-1
+$d1_total_ent  = array_sum(array_column($mapas_d1, 'total_entregas'));
+$d1_total_div  = array_sum(array_column($mapas_d1, 'total_divergencias'));
+$d1_otif_pct   = $d1_total_ent > 0
+    ? round(($d1_total_ent - $d1_total_div) / $d1_total_ent * 100, 1) : null;
+$d1_otif_cor   = $d1_otif_pct === null ? 'gray'
+    : ($d1_otif_pct >= $otif_meta ? 'emerald'
+    : ($d1_otif_pct >= $otif_alerta ? 'yellow' : 'red'));
 
 /* ── Devoluções: evolução diária em R$ ──────────────────────── */
 $dev_evol = $pdo->prepare("
@@ -102,26 +156,13 @@ $dev_evol = $pdo->prepare("
     GROUP BY dia ORDER BY dia
 ");
 $dev_evol->execute([$di, $df]); $dev_evol = $dev_evol->fetchAll();
-
-// Total devoluções no período
 $dev_total_val = array_sum(array_column($dev_evol, 'valor'));
-
-// Lógica devoluções:
-// valor_alerta  = teto OK (ex: 2.000) → abaixo = verde
-// valor         = meta máxima (ex: 3.000) → entre alerta e meta = amarelo
-// valor_critico = situação crítica (ex: 5.000) → acima da meta = vermelho, acima do crítico = vermelho piscando
-$dev_cor = 'emerald'; // verde padrão
-if ($dev_total_val > $dev_critico_val) {
-    $dev_cor = 'red_blink'; // acima do crítico: vermelho piscando
-} elseif ($dev_total_val > $dev_meta_val) {
-    $dev_cor = 'red';       // acima da meta: vermelho
-} elseif ($dev_total_val > $dev_alerta_val) {
-    $dev_cor = 'yellow';    // entre alerta e meta: amarelo
-}
-// emerald = abaixo do alerta (ótimo)
+$dev_cor = 'emerald';
+if ($dev_total_val > $dev_critico_val)     $dev_cor = 'red_blink';
+elseif ($dev_total_val > $dev_meta_val)    $dev_cor = 'red';
+elseif ($dev_total_val > $dev_alerta_val)  $dev_cor = 'yellow';
 
 /* ── Totais por área (status atual) ─────────────────────────── */
-// Agendamentos
 $ag_counts = $pdo->query("
     SELECT COUNT(*) AS total,
            SUM(status='agendado_vendedor') AS ag_vend,
@@ -131,7 +172,6 @@ $ag_counts = $pdo->query("
     FROM pedidos WHERE arquivado=0
 ")->fetch();
 
-// Devoluções pendentes
 $dev_counts = $pdo->query("
     SELECT COUNT(*) AS total,
            SUM(status='aguardando_liberacao') AS aguardando,
@@ -139,7 +179,6 @@ $dev_counts = $pdo->query("
     FROM cancelamentos WHERE is_devolucao=1 AND arquivado=0
 ")->fetch();
 
-// Cortes
 $corte_counts = ['total'=>0,'aguardando_acao'=>0,'em_andamento'=>0];
 try {
     $cc = $pdo->query("SELECT status, COUNT(*) AS n FROM pedidos_corte WHERE arquivado=0 GROUP BY status");
@@ -151,15 +190,12 @@ try {
 } catch (Exception $e) {}
 
 /* ── Top 3 motivos devoluções ───────────────────────────────── */
-// Devoluções usam código FQ em motivo_outro (ex: "D04 - Não conformidade")
-// Quando não houver código FQ, tenta motivo_nome da tabela de motivos
 $top_dev = $pdo->prepare("
     SELECT
         CASE
             WHEN TRIM(c.motivo_outro) != '' AND c.motivo_outro IS NOT NULL
                 THEN TRIM(c.motivo_outro)
-            WHEN m.nome IS NOT NULL
-                THEN m.nome
+            WHEN m.nome IS NOT NULL THEN m.nome
             ELSE 'Não informado'
         END AS motivo,
         COUNT(*) AS total
@@ -168,8 +204,7 @@ $top_dev = $pdo->prepare("
     WHERE c.is_devolucao = 1
       AND DATE(c.data_cadastro) BETWEEN ? AND ?
     GROUP BY motivo
-    ORDER BY total DESC
-    LIMIT 3
+    ORDER BY total DESC LIMIT 3
 ");
 $top_dev->execute([$di, $df]); $top_dev = $top_dev->fetchAll();
 
@@ -185,12 +220,27 @@ $top_otif = $pdo->prepare("
 ");
 $top_otif->execute([$di,$df]); $top_otif = $top_otif->fetchAll();
 
+/* ── Mapas do dia (hoje) ─────────────────────────────────────── */
+$mapas_hoje = [];
+try {
+    $mh = $pdo->prepare("
+        SELECT m.numero_mapa, m.status, m.total_entregas, m.total_divergencias,
+               m.valor_total, m.valor_frete,
+               rt.nome AS rota_nome, mt.nome AS motorista_nome, mt.placa
+        FROM otif_mapas m
+        LEFT JOIN rotas rt ON m.rota_id = rt.id
+        LEFT JOIN motoristas mt ON m.motorista_id = mt.id
+        WHERE m.data_entrega = CURDATE()
+        ORDER BY m.id DESC
+    ");
+    $mh->execute(); $mapas_hoje = $mh->fetchAll();
+} catch (Throwable $e) { $mapas_hoje = []; }
 
 } catch (Throwable $e) {
     error_log('[dashboard_geral] ' . $e->getMessage());
 }
 
-/* ── Alertas para o ticker ───────────────────────────────────── */
+/* ── Alertas ticker ──────────────────────────────────────────── */
 $alertas = [];
 if (($ag_counts['atrasados'] ?? 0) > 0)
     $alertas[] = "⚠️ {$ag_counts['atrasados']} agendamento(s) atrasado(s)";
@@ -209,55 +259,51 @@ try {
 } catch (Exception $e) {}
 if (empty($alertas)) $alertas[] = "✅ Sem alertas críticos no momento";
 
-/* ── Mapas OTIF do dia ──────────────────────────────────────── */
-$mapas_hoje = [];
-try {
-    $mh = $pdo->prepare("
-        SELECT m.numero_mapa, m.status, m.total_entregas, m.total_divergencias,
-               m.valor_total, m.valor_frete,
-               rt.nome AS rota_nome, mt.nome AS motorista_nome, mt.placa
-        FROM otif_mapas m
-        LEFT JOIN rotas rt ON m.rota_id = rt.id
-        LEFT JOIN motoristas mt ON m.motorista_id = mt.id
-        WHERE m.data_entrega = CURDATE()
-        ORDER BY m.id DESC
-    ");
-    $mh->execute(); $mapas_hoje = $mh->fetchAll();
-} catch (Throwable $e) { $mapas_hoje = []; }
-
-/* ── Prepara dados para Chart.js (JSON) ──────────────────────── */
-// Gera range completo de datas
+/* ── Prepara JSON para Chart.js ──────────────────────────────── */
+// Range completo de datas (filtro)
 $date_range = [];
-$d = new DateTime($di);
-$end = new DateTime($df);
+$d = new DateTime($di); $end = new DateTime($df);
 while ($d <= $end) { $date_range[] = $d->format('Y-m-d'); $d->modify('+1 day'); }
 
-// OTIF por dia indexado
 $otif_by_day   = array_column($otif_evol, 'pct',      'dia');
 $otif_ent_day  = array_column($otif_evol, 'entregas', 'dia');
 $otif_div_day  = array_column($otif_evol, 'diverg',   'dia');
 $otif_labels   = array_map(fn($d) => date('d/m', strtotime($d)), $date_range);
-$otif_data     = array_map(fn($d) => isset($otif_by_day[$d])  ? (float)$otif_by_day[$d]  : null, $date_range);
-$otif_ent_data = array_map(fn($d) => isset($otif_ent_day[$d]) ? (int)$otif_ent_day[$d]   : 0,    $date_range);
-$otif_div_data = array_map(fn($d) => isset($otif_div_day[$d]) ? (int)$otif_div_day[$d]   : 0,    $date_range);
-$otif_meta_line = array_fill(0, count($date_range), $otif_meta);
-$otif_alerta_line = array_fill(0, count($date_range), $otif_alerta);
+$otif_ent_data = array_map(fn($d) => isset($otif_ent_day[$d]) ? (int)$otif_ent_day[$d] : 0, $date_range);
+$otif_div_data = array_map(fn($d) => isset($otif_div_day[$d]) ? (int)$otif_div_day[$d] : 0, $date_range);
 
-// Devoluções por dia indexado
+// Devoluções
 $dev_by_day  = array_column($dev_evol, 'valor', 'dia');
 $dev_data    = array_map(fn($d) => isset($dev_by_day[$d]) ? round((float)$dev_by_day[$d], 2) : 0, $date_range);
 $dev_meta_line = array_fill(0, count($date_range), $dev_meta_val);
 
-$chart_labels = json_encode($otif_labels);
-$chart_otif   = json_encode($otif_data);
-$chart_otif_ent = json_encode($otif_ent_data);
-$chart_otif_div = json_encode($otif_div_data);
-$chart_otif_meta = json_encode($otif_meta_line);
-$chart_otif_alerta = json_encode($otif_alerta_line);
-$chart_dev      = json_encode($dev_data);
-$chart_dev_meta = json_encode($dev_meta_line);
+// Gráfico D-1: por mapa
+$d1_mapa_labels  = [];
+$d1_mapa_ent     = [];
+$d1_mapa_div     = [];
+$d1_mapa_info    = []; // array com numero_mapa, rota, motorista
+foreach ($mapas_d1 as $m) {
+    $d1_mapa_labels[] = '#' . $m['numero_mapa'];
+    $d1_mapa_ent[]    = (int)($m['total_entregas'] ?? 0);
+    $d1_mapa_div[]    = (int)($m['total_divergencias'] ?? 0);
+    $d1_mapa_info[]   = [
+        'mapa'      => $m['numero_mapa'],
+        'rota'      => $m['rota_nome'] ?? '—',
+        'motorista' => $m['motorista_nome'] ?? '—',
+    ];
+}
 
-// Doughnut — distribuição de status
+$chart_labels      = json_encode($otif_labels);
+$chart_otif_ent    = json_encode($otif_ent_data);
+$chart_otif_div    = json_encode($otif_div_data);
+$chart_dev         = json_encode($dev_data);
+$chart_dev_meta    = json_encode($dev_meta_line);
+$chart_d1_labels   = json_encode($d1_mapa_labels);
+$chart_d1_ent      = json_encode($d1_mapa_ent);
+$chart_d1_div      = json_encode($d1_mapa_div);
+$chart_d1_info     = json_encode($d1_mapa_info);
+
+// Doughnut
 $doughnut_labels = json_encode(['Ag. Vendedor','Ag. Expedição','Em Rota','Atrasados','Dev. Pendentes','Cortes Ativos']);
 $doughnut_data   = json_encode([
     (int)($ag_counts['ag_vend']??0),
@@ -267,15 +313,12 @@ $doughnut_data   = json_encode([
     (int)($dev_counts['aguardando']??0) + (int)($dev_counts['aprovado']??0),
     (int)($corte_counts['total']),
 ]);
-$doughnut_colors = json_encode([
-    '#f59e0b','#3b82f6','#8b5cf6','#ef4444','#60a5fa','#fbbf24'
-]);
+$doughnut_colors = json_encode(['#f59e0b','#3b82f6','#8b5cf6','#ef4444','#60a5fa','#fbbf24']);
 
 $modo_tv = isset($_GET['tv']);
 include 'includes/header.php';
 ?>
 
-<!-- Chart.js -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 
 <?php if ($modo_tv): ?>
@@ -293,17 +336,15 @@ include 'includes/header.php';
             <i class="fas fa-gauge"></i> Dashboard
         </h1>
         <span class="text-gray-600 text-sm"><?= $di_label ?> → <?= $df_label ?></span>
-        <!-- Semáforo OTIF inline -->
         <span class="px-3 py-1 rounded-full text-xs font-black flex items-center gap-1.5
                      <?= $otif_cor === 'emerald' ? 'bg-emerald-900/50 text-emerald-400 border border-emerald-700'
-                       : ($otif_cor === 'yellow' ? 'bg-yellow-900/50 text-yellow-400 border border-yellow-700'
+                       : ($otif_cor === 'yellow'  ? 'bg-yellow-900/50 text-yellow-400 border border-yellow-700'
                        : 'bg-red-900/50 text-red-400 border border-red-700 blink-urgent') ?>">
             <i class="fas fa-circle text-[8px]"></i>
             OTIF <?= $otif_pct ?>%
         </span>
     </div>
     <div class="flex flex-wrap gap-2 items-center">
-        <!-- Range rápido -->
         <?php foreach (['7d'=>'7 dias','15d'=>'15 dias','mes'=>'Mês'] as $r=>$rl): ?>
         <a href="?range=<?= $r ?>"
            class="px-3 py-1.5 rounded-xl text-xs font-medium transition
@@ -311,7 +352,6 @@ include 'includes/header.php';
             <?= $rl ?>
         </a>
         <?php endforeach; ?>
-        <!-- Range manual -->
         <form method="GET" class="flex gap-1.5 items-center">
             <input type="hidden" name="range" value="custom">
             <input type="date" name="ini" value="<?= $di ?>"
@@ -322,13 +362,11 @@ include 'includes/header.php';
                 <i class="fas fa-filter"></i>
             </button>
         </form>
-        <!-- Exportar PDF -->
         <a href="exportar_dashboard.php?formato=pdf&ini=<?= $di ?>&fim=<?= $df ?>"
            target="_blank"
            class="bg-red-800 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1">
             <i class="fas fa-file-pdf"></i> PDF
         </a>
-        <!-- Modo TV -->
         <?php if (!$modo_tv): ?>
         <a href="?range=<?= $range ?>&ini=<?= $di ?>&fim=<?= $df ?>&tv=1"
            class="bg-gray-700 hover:bg-gray-600 text-gray-300 px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1"
@@ -344,8 +382,8 @@ include 'includes/header.php';
     </div>
 </div>
 
-<!-- ══ Ticker de alertas — TOPO ══════════════════════════════════ -->
-<div class="flex items-center gap-0 overflow-hidden rounded-xl mb-4 border border-gray-700"
+<!-- ══ Ticker de alertas ══════════════════════════════════════ -->
+<div class="flex items-center gap-0 overflow-hidden rounded-xl mb-5 border border-gray-700"
      style="height:34px;background:#0f172a">
     <div class="flex-shrink-0 px-3 py-1 bg-[var(--primary)] text-black text-xs font-black flex items-center gap-1.5 h-full rounded-l-xl">
         <i class="fas fa-satellite-dish"></i> AO VIVO
@@ -365,137 +403,88 @@ include 'includes/header.php';
     </div>
 </div>
 
-<!-- ══ ROW 1: OTIF + Devoluções ═════════════════════════════════ -->
+<!-- ══ ROW 1: OTIF Diário — dois gráficos ═══════════════════════ -->
+<div class="mb-2">
+    <h2 class="font-bold text-gray-200 flex items-center gap-2 mb-3">
+        <i class="fas fa-chart-line text-emerald-400"></i> OTIF Diário
+        <span class="text-xs text-gray-500 font-normal">Meta: ≥<?= $otif_meta ?>% · Alerta: <?= $otif_alerta ?>%</span>
+        <span class="ml-auto text-3xl font-black <?= $otif_cor === 'emerald' ? 'text-emerald-400' : ($otif_cor === 'yellow' ? 'text-yellow-400' : 'text-red-400') ?>">
+            <?= $otif_pct ?>%
+        </span>
+        <span class="text-xs <?= $otif_cor === 'emerald' ? 'text-emerald-600' : ($otif_cor === 'yellow' ? 'text-yellow-600' : 'text-red-600') ?>">
+            <?= $otif_cor === 'emerald' ? '✅ Acima da meta' : ($otif_cor === 'yellow' ? '⚠️ Alerta' : '🔴 Crítico') ?>
+        </span>
+    </h2>
+</div>
+
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
 
-    <!-- OTIF -->
+    <!-- Gráfico 1: Entregas totais × Divergências (período filtrado) -->
     <div class="glass-card rounded-2xl p-5">
-        <div class="flex justify-between items-start mb-4">
+        <div class="flex justify-between items-center mb-3">
             <div>
-                <h2 class="font-bold text-gray-200 flex items-center gap-2">
-                    <i class="fas fa-chart-line text-emerald-400"></i> OTIF
-                </h2>
-                <p class="text-xs text-gray-500 mt-0.5">Meta: ≥<?= $otif_meta ?>% · Alerta: <?= $otif_alerta ?>%</p>
+                <p class="text-sm font-semibold text-gray-300">Entregas Totais × Divergências</p>
+                <span class="text-xs text-gray-500"><?= $di_label ?> → <?= $df_label ?></span>
             </div>
-            <!-- Gauge numérico -->
-            <div class="text-right">
-                <p class="text-3xl font-black <?= $otif_cor === 'emerald' ? 'text-emerald-400' : ($otif_cor === 'yellow' ? 'text-yellow-400' : 'text-red-400') ?>">
+            <!-- % OTIF do período (mensal/filtrado) -->
+            <div class="text-right flex-shrink-0">
+                <p class="text-2xl font-black <?= $otif_cor === 'emerald' ? 'text-emerald-400' : ($otif_cor === 'yellow' ? 'text-yellow-400' : 'text-red-400') ?>">
                     <?= $otif_pct ?>%
                 </p>
-                <p class="text-xs <?= $otif_cor === 'emerald' ? 'text-emerald-600' : ($otif_cor === 'yellow' ? 'text-yellow-600' : 'text-red-600') ?>">
-                    <?= $otif_cor === 'emerald' ? '✅ Acima da meta' : ($otif_cor === 'yellow' ? '⚠️ Alerta' : '🔴 Crítico') ?>
+                <p class="text-[10px] <?= $otif_cor === 'emerald' ? 'text-emerald-700' : ($otif_cor === 'yellow' ? 'text-yellow-700' : 'text-red-700') ?>">
+                    OTIF do período
                 </p>
             </div>
         </div>
-        <div style="position:relative;height:180px">
+        <div style="position:relative;height:200px">
             <canvas id="chartOTIF"></canvas>
         </div>
     </div>
 
-    <!-- Devoluções -->
+    <!-- Gráfico 2: Entregas por Mapa × Divergências (D-1 fixo) -->
     <div class="glass-card rounded-2xl p-5">
-        <div class="flex justify-between items-start mb-4">
+        <div class="flex justify-between items-center mb-3">
             <div>
-                <h2 class="font-bold text-gray-200 flex items-center gap-2">
-                    <i class="fas fa-rotate-left text-blue-400"></i> Devoluções
-                </h2>
-                <p class="text-xs text-gray-500 mt-0.5">Meta: não ultrapassar R$ <?= number_format($dev_meta_val,0,',','.') ?></p>
+                <p class="text-sm font-semibold text-gray-300">Entregas por Mapa × Divergências</p>
+                <span class="text-xs px-2 py-0.5 rounded-full bg-blue-900/50 text-blue-400 border border-blue-800 font-bold">
+                    <?= $d1_contexto ? $d1_contexto . ' · ' : 'D-1 · ' ?><?= $d1_label ?>
+                </span>
             </div>
-            <div class="text-right">
-                <p class="text-3xl font-black <?= in_array($dev_cor,['red','red_blink']) ? 'text-red-400' : ($dev_cor === 'yellow' ? 'text-yellow-400' : 'text-emerald-400') ?>">
-                    R$ <?= number_format($dev_total_val,0,',','.') ?>
+            <!-- % OTIF do D-1 -->
+            <?php if ($d1_otif_pct !== null): ?>
+            <div class="text-right flex-shrink-0">
+                <p class="text-2xl font-black <?= $d1_otif_cor === 'emerald' ? 'text-emerald-400' : ($d1_otif_cor === 'yellow' ? 'text-yellow-400' : 'text-red-400') ?>">
+                    <?= $d1_otif_pct ?>%
                 </p>
-                <p class="text-xs <?= in_array($dev_cor,['red','red_blink']) ? 'text-red-600' : ($dev_cor === 'yellow' ? 'text-yellow-600' : 'text-emerald-600') ?>">
-                    <?= $dev_cor === 'emerald' ? '✅ Abaixo do alerta' : ($dev_cor === 'yellow' ? '⚠️ Atenção — acima do alerta' : ($dev_cor === 'red_blink' ? '🚨 CRÍTICO — muito acima da meta' : '🔴 Acima da meta')) ?>
+                <p class="text-[10px] <?= $d1_otif_cor === 'emerald' ? 'text-emerald-700' : ($d1_otif_cor === 'yellow' ? 'text-yellow-700' : 'text-red-700') ?>">
+                    OTIF do dia
                 </p>
             </div>
+            <?php endif; ?>
         </div>
-        <div style="position:relative;height:180px">
-            <canvas id="chartDev"></canvas>
+        <?php if (empty($mapas_d1)): ?>
+        <div class="flex items-center justify-center h-48 text-gray-600 text-sm">
+            <i class="fas fa-inbox mr-2"></i> Nenhum mapa registrado em <?= $d1_label ?>
         </div>
-    </div>
-</div>
-
-<!-- ══ ROW 2: Status geral + Top motivos ════════════════════════ -->
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-5">
-
-    <!-- Doughnut status -->
-    <div class="glass-card rounded-2xl p-5">
-        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
-            <i class="fas fa-circle-nodes text-[var(--primary)]"></i> Status em Aberto
-        </h2>
+        <?php else: ?>
         <div style="position:relative;height:200px">
-            <canvas id="chartStatus"></canvas>
+            <canvas id="chartD1"></canvas>
         </div>
-        <!-- Mini legenda de totais -->
-        <div class="grid grid-cols-2 gap-1.5 mt-4 text-xs">
-            <?php
-            $st_items = [
-                ['Ag. Vendedor',  $ag_counts['ag_vend']??0,    'text-yellow-400'],
-                ['Ag. Expedição', $ag_counts['ag_exped']??0,   'text-blue-400'],
-                ['Em Rota',       $ag_counts['em_rota']??0,    'text-purple-400'],
-                ['Atrasados',     $ag_counts['atrasados']??0,  'text-red-400'],
-                ['Devoluções',    ($dev_counts['aguardando']??0)+($dev_counts['aprovado']??0), 'text-sky-400'],
-                ['Cortes',        $corte_counts['total'],       'text-amber-400'],
-            ];
-            foreach ($st_items as [$lbl,$val,$cor]):
-            ?>
-            <div class="flex justify-between items-center bg-gray-900/60 rounded-lg px-2 py-1">
-                <span class="text-gray-500"><?= $lbl ?></span>
-                <span class="font-bold <?= $cor ?>"><?= $val ?></span>
+        <!-- Rótulos por mapa abaixo do gráfico -->
+        <div class="mt-3 grid gap-1" style="grid-template-columns: repeat(<?= count($mapas_d1) ?>, 1fr)">
+            <?php foreach ($mapas_d1 as $m): ?>
+            <div class="text-center px-1">
+                <p class="text-[10px] font-black text-[var(--primary)] leading-tight">#<?= htmlspecialchars($m['numero_mapa']) ?></p>
+                <p class="text-[9px] text-gray-400 leading-tight truncate" title="<?= htmlspecialchars($m['rota_nome'] ?? '') ?>"><?= htmlspecialchars(mb_substr($m['rota_nome'] ?? '—', 0, 12)) ?></p>
+                <p class="text-[9px] text-gray-500 leading-tight truncate" title="<?= htmlspecialchars($m['motorista_nome'] ?? '') ?>"><?= htmlspecialchars(mb_substr($m['motorista_nome'] ?? '—', 0, 12)) ?></p>
             </div>
             <?php endforeach; ?>
         </div>
-    </div>
-
-    <!-- Top motivos -->
-    <div class="lg:col-span-2 bg-gray-800 border border-gray-700 rounded-2xl p-5">
-        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
-            <i class="fas fa-ranking-star text-[var(--primary)]"></i> Top Motivos do Período
-        </h2>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <?php
-            $medalhas = ['🥇','🥈','🥉'];
-            $medal_colors = ['text-yellow-400','text-gray-400','text-amber-700'];
-            $tops = [
-                ['Devoluções',     'text-blue-400',  'fa-rotate-left',$top_dev],
-                ['Div. OTIF',      'text-emerald-400','fa-chart-line', $top_otif],
-            ];
-            foreach ($tops as [$titulo, $cor, $ico, $data]):
-            ?>
-            <div>
-                <p class="text-xs font-bold <?= $cor ?> mb-2 flex items-center gap-1">
-                    <i class="fas <?= $ico ?> text-[10px]"></i><?= $titulo ?>
-                </p>
-                <?php if (empty($data)): ?>
-                <p class="text-gray-600 text-xs">Sem dados no período.</p>
-                <?php else: ?>
-                <div class="space-y-2">
-                    <?php foreach ($data as $i => $item): ?>
-                    <div class="flex items-start gap-2 bg-gray-900/60 rounded-xl px-3 py-2">
-                        <span class="text-lg leading-none flex-shrink-0 <?= $medal_colors[$i] ?? 'text-gray-600' ?>">
-                            <?= $medalhas[$i] ?? '' ?>
-                        </span>
-                        <div class="flex-1 min-w-0">
-                            <p class="text-xs text-gray-300 leading-tight truncate"
-                               title="<?= htmlspecialchars($item['motivo']) ?>">
-                                <?= htmlspecialchars(mb_substr($item['motivo'],0,40)) ?>
-                            </p>
-                            <p class="text-xs font-black <?= $cor ?> mt-0.5"><?= $item['total'] ?> ocorrência<?= $item['total']!=1?'s':'' ?></p>
-                        </div>
-                    </div>
-                    <?php endforeach; ?>
-                </div>
-                <?php endif; ?>
-            </div>
-            <?php endforeach; ?>
-        </div>
+        <?php endif; ?>
     </div>
 </div>
 
-<!-- Espaço removido (ticker foi para o topo) -->
-
-<!-- ══ ROW 3: Mapas do Dia ═══════════════════════════════════ -->
+<!-- ══ ROW 2: Mapas do dia (hoje) ═══════════════════════════════ -->
 <?php if (!empty($mapas_hoje)): ?>
 <div class="glass-card rounded-2xl p-5 mb-5">
     <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
@@ -539,8 +528,104 @@ include 'includes/header.php';
 </div>
 <?php endif; ?>
 
+<!-- ══ ROW 3: Devoluções ══════════════════════════════════════ -->
+<div class="glass-card rounded-2xl p-5 mb-5">
+    <div class="flex justify-between items-start mb-4">
+        <div>
+            <h2 class="font-bold text-gray-200 flex items-center gap-2">
+                <i class="fas fa-rotate-left text-blue-400"></i> Devoluções
+            </h2>
+            <p class="text-xs text-gray-500 mt-0.5">Meta: não ultrapassar R$ <?= number_format($dev_meta_val,0,',','.') ?></p>
+        </div>
+        <div class="text-right">
+            <p class="text-3xl font-black <?= in_array($dev_cor,['red','red_blink']) ? 'text-red-400' : ($dev_cor === 'yellow' ? 'text-yellow-400' : 'text-emerald-400') ?>">
+                R$ <?= number_format($dev_total_val,0,',','.') ?>
+            </p>
+            <p class="text-xs <?= in_array($dev_cor,['red','red_blink']) ? 'text-red-600' : ($dev_cor === 'yellow' ? 'text-yellow-600' : 'text-emerald-600') ?>">
+                <?= $dev_cor === 'emerald' ? '✅ Abaixo do alerta' : ($dev_cor === 'yellow' ? '⚠️ Atenção — acima do alerta' : ($dev_cor === 'red_blink' ? '🚨 CRÍTICO' : '🔴 Acima da meta')) ?>
+            </p>
+        </div>
+    </div>
+    <div style="position:relative;height:180px">
+        <canvas id="chartDev"></canvas>
+    </div>
+</div>
+
+<!-- ══ ROW 4: Status de Pedidos ══════════════════════════════ -->
+<div class="glass-card rounded-2xl p-5 mb-5">
+    <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+        <i class="fas fa-circle-nodes text-[var(--primary)]"></i> Status de Pedidos
+    </h2>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-center">
+        <div style="position:relative;height:220px">
+            <canvas id="chartStatus"></canvas>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+            <?php
+            $st_items = [
+                ['Ag. Vendedor',  $ag_counts['ag_vend']??0,    'text-yellow-400',  'todos_pedidos.php?status=agendado_vendedor'],
+                ['Ag. Expedição', $ag_counts['ag_exped']??0,   'text-blue-400',    'todos_pedidos.php?status=agendado_expedicao'],
+                ['Em Rota',       $ag_counts['em_rota']??0,    'text-purple-400',  'todos_pedidos.php?status=em_rota'],
+                ['Atrasados',     $ag_counts['atrasados']??0,  'text-red-400',     'todos_pedidos.php?status=atrasado'],
+                ['Devoluções',    ($dev_counts['aguardando']??0)+($dev_counts['aprovado']??0), 'text-sky-400', 'devolucoes.php'],
+                ['Cortes',        $corte_counts['total'],       'text-amber-400',  'pedidos_corte.php'],
+            ];
+            foreach ($st_items as [$lbl,$val,$cor,$link]):
+            ?>
+            <a href="<?= $link ?>" class="flex justify-between items-center bg-gray-900/60 rounded-xl px-3 py-2.5 hover:bg-gray-900 transition">
+                <span class="text-gray-400"><?= $lbl ?></span>
+                <span class="font-black text-lg <?= $cor ?>"><?= $val ?></span>
+            </a>
+            <?php endforeach; ?>
+        </div>
+    </div>
+</div>
+
+<!-- ══ ROW 5: Top Motivos ═════════════════════════════════════ -->
+<div class="bg-gray-800 border border-gray-700 rounded-2xl p-5 mb-5">
+    <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+        <i class="fas fa-ranking-star text-[var(--primary)]"></i> Top Motivos do Período
+    </h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+        <?php
+        $medalhas = ['🥇','🥈','🥉'];
+        $medal_colors = ['text-yellow-400','text-gray-400','text-amber-700'];
+        $tops = [
+            ['Devoluções',     'text-blue-400',   'fa-rotate-left',  $top_dev],
+            ['Div. OTIF',      'text-emerald-400','fa-chart-line',   $top_otif],
+        ];
+        foreach ($tops as [$titulo, $cor, $ico, $data]):
+        ?>
+        <div>
+            <p class="text-xs font-bold <?= $cor ?> mb-2 flex items-center gap-1">
+                <i class="fas <?= $ico ?> text-[10px]"></i><?= $titulo ?>
+            </p>
+            <?php if (empty($data)): ?>
+            <p class="text-gray-600 text-xs">Sem dados no período.</p>
+            <?php else: ?>
+            <div class="space-y-2">
+                <?php foreach ($data as $i => $item): ?>
+                <div class="flex items-start gap-2 bg-gray-900/60 rounded-xl px-3 py-2">
+                    <span class="text-lg leading-none flex-shrink-0 <?= $medal_colors[$i] ?? 'text-gray-600' ?>">
+                        <?= $medalhas[$i] ?? '' ?>
+                    </span>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-xs text-gray-300 leading-tight truncate"
+                           title="<?= htmlspecialchars($item['motivo']) ?>">
+                            <?= htmlspecialchars(mb_substr($item['motivo'],0,40)) ?>
+                        </p>
+                        <p class="text-xs font-black <?= $cor ?> mt-0.5"><?= $item['total'] ?> ocorrência<?= $item['total']!=1?'s':'' ?></p>
+                    </div>
+                </div>
+                <?php endforeach; ?>
+            </div>
+            <?php endif; ?>
+        </div>
+        <?php endforeach; ?>
+    </div>
+</div>
+
 <!-- ══ Scripts Chart.js ═════════════════════════════════════════ -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>
 Chart.defaults.color = '#94a3b8';
 Chart.defaults.borderColor = 'rgba(255,255,255,0.06)';
@@ -548,9 +633,8 @@ Chart.defaults.font.family = "'Segoe UI', Arial, sans-serif";
 
 const labels = <?= $chart_labels ?>;
 
-// ── Gráfico OTIF — Barras (Entregas) + Linha (Divergências) ───
-const ctxOTIF = document.getElementById('chartOTIF').getContext('2d');
-const chartOTIF = new Chart(ctxOTIF, {
+// ── Gráfico 1: Entregas totais × Divergências (período filtrado) ──
+new Chart(document.getElementById('chartOTIF').getContext('2d'), {
     type: 'bar',
     data: {
         labels,
@@ -587,10 +671,68 @@ const chartOTIF = new Chart(ctxOTIF, {
             legend: { display: true, position: 'top', labels: { boxWidth: 12, font: { size: 11 } } },
             tooltip: {
                 callbacks: {
-                    label: ctx => {
-                        if (ctx.datasetIndex === 0) return ` Entregas: ${ctx.parsed.y}`;
-                        return ` Divergências: ${ctx.parsed.y}`;
-                    }
+                    label: ctx => ctx.datasetIndex === 0
+                        ? ` Entregas: ${ctx.parsed.y}`
+                        : ` Divergências: ${ctx.parsed.y}`
+                }
+            }
+        },
+        scales: {
+            y: { beginAtZero: true, ticks: { font: { size: 10 }, stepSize: 1 }, grid: { color: 'rgba(255,255,255,0.05)' } },
+            x: { ticks: { font: { size: 10 }, maxRotation: 45 } }
+        }
+    }
+});
+
+// ── Gráfico 2: Entregas por Mapa × Divergências (D-1 fixo) ──────
+<?php if (!empty($mapas_d1)): ?>
+const d1Labels  = <?= $chart_d1_labels ?>;
+const d1Info    = <?= $chart_d1_info ?>;
+
+new Chart(document.getElementById('chartD1').getContext('2d'), {
+    type: 'bar',
+    data: {
+        labels: d1Labels,
+        datasets: [
+            {
+                label: 'Entregas',
+                data: <?= $chart_d1_ent ?>,
+                backgroundColor: 'rgba(99,179,237,0.6)',
+                borderColor: '#63b3ed',
+                borderWidth: 1,
+                borderRadius: 4,
+                order: 2,
+            },
+            {
+                label: 'Divergências',
+                data: <?= $chart_d1_div ?>,
+                type: 'line',
+                borderColor: '#f87171',
+                backgroundColor: 'rgba(248,113,113,0.15)',
+                borderWidth: 2.5,
+                pointRadius: 6,
+                pointBackgroundColor: '#f87171',
+                tension: 0.2,
+                fill: false,
+                order: 1,
+            },
+        ]
+    },
+    options: {
+        responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+            legend: { display: true, position: 'top', labels: { boxWidth: 12, font: { size: 11 } } },
+            tooltip: {
+                callbacks: {
+                    title: (items) => {
+                        const idx = items[0].dataIndex;
+                        const info = d1Info[idx];
+                        return [`Mapa #${info.mapa}`, `Rota: ${info.rota}`, `Motorista: ${info.motorista}`];
+                    },
+                    label: ctx => ctx.datasetIndex === 0
+                        ? ` Entregas: ${ctx.parsed.y}`
+                        : ` Divergências: ${ctx.parsed.y}`
                 }
             }
         },
@@ -598,17 +740,22 @@ const chartOTIF = new Chart(ctxOTIF, {
             y: {
                 beginAtZero: true,
                 ticks: { font: { size: 10 }, stepSize: 1 },
-                grid: { color: 'rgba(255,255,255,0.05)' },
+                grid: { color: 'rgba(255,255,255,0.05)' }
             },
-            x: { ticks: { font: { size: 10 }, maxRotation: 45 } }
+            x: {
+                ticks: {
+                    font: { size: 10 },
+                    // Oculta labels do eixo X (já mostrado nos rótulos HTML abaixo)
+                    display: false
+                }
+            }
         }
     }
-
 });
+<?php endif; ?>
 
 // ── Gráfico Devoluções ────────────────────────────────────────
-const ctxDev = document.getElementById('chartDev').getContext('2d');
-const chartDev = new Chart(ctxDev, {
+new Chart(document.getElementById('chartDev').getContext('2d'), {
     type: 'bar',
     data: {
         labels,
@@ -640,10 +787,9 @@ const chartDev = new Chart(ctxDev, {
             legend: { display: true, position: 'top', labels: { boxWidth: 12, font: { size: 11 } } },
             tooltip: {
                 callbacks: {
-                    label: ctx => {
-                        if (ctx.datasetIndex === 0) return ` ${ctx.dataset.label}: R$ ${ctx.parsed.y.toLocaleString('pt-BR',{minimumFractionDigits:2})}`;
-                        return ` ${ctx.dataset.label}`;
-                    }
+                    label: ctx => ctx.datasetIndex === 0
+                        ? ` ${ctx.dataset.label}: R$ ${ctx.parsed.y.toLocaleString('pt-BR',{minimumFractionDigits:2})}`
+                        : ` ${ctx.dataset.label}`
                 }
             }
         },
@@ -655,8 +801,7 @@ const chartDev = new Chart(ctxDev, {
 });
 
 // ── Gráfico Status Doughnut ───────────────────────────────────
-const ctxStatus = document.getElementById('chartStatus').getContext('2d');
-new Chart(ctxStatus, {
+new Chart(document.getElementById('chartStatus').getContext('2d'), {
     type: 'doughnut',
     data: {
         labels: <?= $doughnut_labels ?>,
@@ -690,17 +835,15 @@ new Chart(ctxStatus, {
     }
 });
 
-// ── Ticker ──────────────────────────────────────────────────
+// ── Ticker ────────────────────────────────────────────────────
 (function() {
     const inner = document.getElementById('tickerInner');
     if (!inner) return;
-    // Duplica para loop infinito
     inner.innerHTML = inner.innerHTML + inner.innerHTML;
     let pos = 0;
-    const speed = 0.5;
     const half = inner.scrollWidth / 2;
     function tick() {
-        pos -= speed;
+        pos -= 0.5;
         if (Math.abs(pos) >= half) pos = 0;
         inner.style.transform = `translateX(${pos}px)`;
         requestAnimationFrame(tick);
@@ -714,7 +857,7 @@ setInterval(() => {
         new Date().toLocaleTimeString('pt-BR');
 }, 1000);
 
-// ── Auto-refresh configurável ─────────────────────────────────
+// ── Auto-refresh ──────────────────────────────────────────────
 const REFRESH_SEC = <?= $refresh_seg ?>;
 let refreshTimer = setTimeout(() => location.reload(), REFRESH_SEC * 1000);
 document.addEventListener('visibilitychange', () => {
@@ -722,7 +865,6 @@ document.addEventListener('visibilitychange', () => {
     if (!document.hidden) refreshTimer = setTimeout(() => location.reload(), REFRESH_SEC * 1000);
 });
 
-// ── Modo TV: ESC para sair ────────────────────────────────────
 <?php if ($modo_tv): ?>
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {

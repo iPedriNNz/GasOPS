@@ -46,6 +46,7 @@ $dev_pages    = ['devolucoes.php','folha_devolucao.php','detalhes_devolucao.php'
 $otif_pages   = ['otif.php','cadastro_otif.php'];
 $corte_pages  = ['pedidos_corte.php','cadastro_pedido_corte.php','detalhes_pedido_corte.php'];
 $relatorio_pages = ['relatorio_expedicao_diario.php'];
+$ajuda_pages     = ['ajuda.php'];
 // dashboard pages registered above in $dash_pages
 $admin_pages  = ['index.php','auditoria.php','configuracoes.php','usuarios.php','rotas.php',
                  'motivos_cancelamento.php','editar_usuario.php','motivos_otif.php'];
@@ -57,6 +58,7 @@ $dev_active    = in_array($cp, $dev_pages);
 $otif_active   = in_array($cp, $otif_pages);
 $corte_active  = in_array($cp, $corte_pages);
 $relatorio_active = in_array($cp, $relatorio_pages);
+$ajuda_active     = in_array($cp, $ajuda_pages);
 $admin_active  = in_array($cp, $admin_pages) || str_contains($_SERVER['PHP_SELF'] ?? '', '/admin/');
 
 $canc_label = $role === 'vendedor' ? 'Meus Cancelamentos' : 'Cancelamentos';
@@ -468,8 +470,8 @@ try {
             </a>
 
             <div class="nav-sep"></div>
-            <a href="/relatorio_diario_v2.php" class="nav-item <?= $relatorio_active?'active':'' ?>">
-                <i class="fas fa-file-pdf ic-relatorio"></i><span>Rel. Diario</span>
+            <a href="/relatorio_expedicao_diario.php" class="nav-item <?= $relatorio_active?'active':'' ?>">
+                <i class="fas fa-file-pdf ic-relatorio"></i><span>Expedição</span>
             </a>
             <?php endif; ?>
 
@@ -495,7 +497,7 @@ try {
                     <form method="GET" action="/busca.php" style="display:flex;gap:8px;">
                         <div style="position:relative;flex:1;">
                             <i class="fas fa-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#64748b;font-size:12px;"></i>
-                            <input type="text" name="q" id="gs-input" placeholder="Pedido, cliente, mapa..."
+                            <input type="text" name="q" id="gs-input" placeholder="Pedido, cliente..."
                                    style="width:100%;padding:9px 10px 9px 30px;background:#0f172a;border:1px solid rgba(255,255,255,.12);
                                           border-radius:9px;color:#f1f5f9;font-size:13px;outline:none;">
                         </div>
@@ -583,6 +585,13 @@ try {
                     </div>
                 </div>
             </div>
+
+            <div class="nav-sep" style="height:26px;"></div>
+
+            <!-- Ajuda -->
+            <a href="/ajuda.php" class="nav-item <?= $ajuda_active?'active':'' ?>" style="padding:7px 10px;" title="Central de Ajuda">
+                <i class="fas fa-circle-question" style="font-size:15px;color:<?= $ajuda_active?'#fb923c':'#94a3b8' ?>;"></i>
+            </a>
 
             <div class="nav-sep" style="height:26px;"></div>
 
@@ -680,8 +689,8 @@ try {
         <a href="/otif.php" class="nav-item <?= $otif_active?'active':'' ?>">
             <i class="fas fa-chart-line ic-otif"></i>OTIF
         </a>
-        <a href="/relatorio_diario_v2.php" class="nav-item <?= $relatorio_active?'active':'' ?>">
-            <i class="fas fa-file-pdf ic-relatorio"></i>Rel. Diario
+        <a href="/relatorio_expedicao_diario.php" class="nav-item <?= $relatorio_active?'active':'' ?>">
+            <i class="fas fa-file-pdf ic-relatorio"></i>Expedição
         </a>
         <?php endif; ?>
 
@@ -700,6 +709,9 @@ try {
                 <?= $notif_count ?>
             </span>
             <?php endif; ?>
+        </a>
+        <a href="/ajuda.php" class="nav-item">
+            <i class="fas fa-circle-question" style="color:#94a3b8;"></i>Ajuda
         </a>
         <a href="/perfil.php" class="nav-item">
             <i class="fas fa-user" style="color:#64748b;"></i>Perfil

@@ -7,7 +7,10 @@ $mapa_id = (int)($_GET['mapa_id'] ?? 0);
 if (!$mapa_id) { echo json_encode([]); exit; }
 
 $stmt = $pdo->prepare("
-    SELECT mp.numero_pedido, mp.tem_divergencia, mp.obs_divergencia,
+    SELECT mp.id, mp.numero_pedido, mp.tem_divergencia, mp.obs_divergencia,
+           mp.motivo_id,
+           COALESCE(mp.cliente_nome, '') AS nome_cliente,
+           mp.valor_pedido,
            om.nome AS motivo_nome
     FROM otif_mapa_pedidos mp
     LEFT JOIN otif_motivos_divergencia om ON mp.motivo_id = om.id
