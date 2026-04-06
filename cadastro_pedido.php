@@ -32,6 +32,10 @@ $sucesso = '';
 $erro = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // Verificar CSRF token
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $erro = "Token de segurança inválido. Recarregue a página e tente novamente.";
+    } else {
     $numero_pedido   = cleanPedido($_POST['numero_pedido'] ?? '');
     $cliente_nome    = trim($_POST['cliente_nome'] ?? '');
     $rota_id         = (int)($_POST['rota_id'] ?? 0);
@@ -114,6 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <?php endif; ?>
 
 <form method="POST" class="bg-gray-800 p-8 rounded-xl shadow-xl space-y-6 max-w-2xl mx-auto">
+    <?= csrfField() ?>
     <div>
         <label class="block mb-2 text-gray-300 font-medium">Número do Pedido *</label>
         <input type="text" name="numero_pedido" required 

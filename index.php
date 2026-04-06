@@ -12,38 +12,47 @@ $app_name  = file_exists($name_file) ? trim(file_get_contents($name_file)) : 'Ag
 $erro = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email = trim($_POST['email'] ?? '');
-    $senha = $_POST['senha'] ?? '';
-
-    if (!empty($email) && !empty($senha)) {
-        $stmt = $pdo->prepare("SELECT * FROM usuarios WHERE email = ? AND aprovado = 1");
-        $stmt->execute([$email]);
-        $user = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if ($user && password_verify($senha, $user['senha'])) {
-            $_SESSION['user_id']       = $user['id'];
-            $_SESSION['role']          = $user['role'];
-            $_SESSION['nome']          = $user['nome'];
-            $_SESSION['apelido']       = $user['apelido'] ?? null;
-            $_SESSION['last_activity'] = time();
-            audit($pdo, 'login', 'usuarios', $user['id'], "Login: {$user['email']}");
-            // TV mode — redireciona para dashboard fullscreen
-            if (!empty($user['tv_mode'])) {
-                header('Location: dashboard_geral.php?tv=1'); exit;
-            }
-            // Gestor vai para dashboard
-            $dest = match($user['role']) {
-                'vendedor' => 'meus_agendamentos.php',
-                'gestor'   => 'dashboard_geral.php',
-                default    => 'dashboard.php',
-            };
-            header('Location: ' . $dest);
-            exit;
-        } else {
-            $erro = "Email ou senha inválidos, ou conta ainda não aprovada.";
-        }
+    // Verificar CSRF token
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $erro = "Token de segurança inválido. Recarregue a página e tente novamente.";
+    } elseif (isLockedOut()) {
+        $erro = "Muitas tentativas falhadas. Tente novamente em 15 minutos.";
     } else {
-        $erro = "Preencha email e senha.";
+        $email = sanitizeEmail($_POST['email'] ?? '');
+        $senha = $_POST['senha'] ?? '';
+
+        if (!empty($email) && !empty($senha)) {
+            $stmt = $pdo->prepare("SELECT * FROM usuarios WHERE email = ? AND aprovado = 1");
+            $stmt->execute([$email]);
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if ($user && password_verify($senha, $user['senha'])) {
+                recordSuccessfulLogin();
+                $_SESSION['user_id']       = $user['id'];
+                $_SESSION['role']          = $user['role'];
+                $_SESSION['nome']          = $user['nome'];
+                $_SESSION['apelido']       = $user['apelido'] ?? null;
+                $_SESSION['last_activity'] = time();
+                audit($pdo, 'login', 'usuarios', $user['id'], "Login: {$user['email']}");
+                // TV mode — redireciona para dashboard fullscreen
+                if (!empty($user['tv_mode'])) {
+                    header('Location: dashboard_geral.php?tv=1'); exit;
+                }
+                // Gestor vai para dashboard
+                $dest = match($user['role']) {
+                    'vendedor' => 'meus_agendamentos.php',
+                    'gestor'   => 'dashboard_geral.php',
+                    default    => 'dashboard.php',
+                };
+                header('Location: ' . $dest);
+                exit;
+            } else {
+                recordFailedLogin($email);
+                $erro = "Email ou senha inválidos, ou conta ainda não aprovada.";
+            }
+        } else {
+            $erro = "Preencha email e senha.";
+        }
     }
 }
 ?>
@@ -92,6 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <?php endif; ?>
 
             <form method="POST" class="space-y-5">
+                <?= csrfField() ?>
                 <div>
                     <label class="block mb-2 text-gray-300 text-sm font-medium">Email</label>
                     <div class="relative">

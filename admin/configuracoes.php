@@ -40,37 +40,56 @@ function getMeta(PDO $pdo, string $tipo, string $escopo = 'geral'): ?array {
 
 /* ── POST: Logo ──────────────────────────────────────────────── */
 if (isset($_FILES['logo']) && $_FILES['logo']['error'] === UPLOAD_ERR_OK) {
-    $file = $_FILES['logo'];
-    $ext  = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-    if (in_array($ext, ['png','jpg','jpeg','gif']) && $file['size'] < 2000000) {
-        if (move_uploaded_file($file['tmp_name'], $logo_path)) {
-            $sucesso = "Logo atualizado!";
-            audit($pdo,'config_logo','configuracoes',null,'Logo atualizado');
-        } else { $erro = "Erro ao mover arquivo. Suba via File Manager em htdocs/uploads/logo.png"; }
-    } else { $erro = "Arquivo inválido (PNG/JPG/GIF até 2MB)."; }
+    // Verificar CSRF token
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $erro = "Token de segurança inválido.";
+    } else {
+        $file = $_FILES['logo'];
+        $ext  = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+        if (in_array($ext, ['png','jpg','jpeg','gif']) && $file['size'] < 2000000) {
+            if (move_uploaded_file($file['tmp_name'], $logo_path)) {
+                $sucesso = "Logo atualizado!";
+                audit($pdo,'config_logo','configuracoes',null,'Logo atualizado');
+            } else { $erro = "Erro ao mover arquivo. Suba via File Manager em htdocs/uploads/logo.png"; }
+        } else { $erro = "Arquivo inválido (PNG/JPG/GIF até 2MB)."; }
+    }
 }
 
 /* ── POST: Nome do app ───────────────────────────────────────── */
 if (isset($_POST['salvar_nome'])) {
-    $nome = trim($_POST['nome_app'] ?? 'Gasômetro Madeiras');
-    file_put_contents($name_file, $nome);
-    setCfg($pdo, 'nome_app', $nome);
-    audit($pdo,'config_nome','configuracoes',null,"Nome: $nome");
-    $sucesso = "Nome do app atualizado!";
+    // Verificar CSRF token
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $erro = "Token de segurança inválido.";
+    } else {
+        $nome = trim($_POST['nome_app'] ?? 'Gasômetro Madeiras');
+        file_put_contents($name_file, $nome);
+        setCfg($pdo, 'nome_app', $nome);
+        audit($pdo,'config_nome','configuracoes',null,"Nome: $nome");
+        $sucesso = "Nome do app atualizado!";
+    }
 }
 
 /* ── POST: Configurações gerais ──────────────────────────────── */
 if (isset($_POST['salvar_geral'])) {
-    $meta_canc = $_POST['meta_cancelamentos'] !== '' ? (int)$_POST['meta_cancelamentos'] : '';
-    $refresh   = max(30, (int)($_POST['dashboard_refresh'] ?? 300));
-    setCfg($pdo, 'meta_cancelamentos_mes', $meta_canc);
-    setCfg($pdo, 'dashboard_refresh_segundos', $refresh);
-    audit($pdo,'config_geral','configuracoes',null,"Meta canc: $meta_canc | Refresh: {$refresh}s");
-    $sucesso = "Configurações salvas!";
+    // Verificar CSRF token
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $erro = "Token de segurança inválido.";
+    } else {
+        $meta_canc = $_POST['meta_cancelamentos'] !== '' ? (int)$_POST['meta_cancelamentos'] : '';
+        $refresh   = max(30, (int)($_POST['dashboard_refresh'] ?? 300));
+        setCfg($pdo, 'meta_cancelamentos_mes', $meta_canc);
+        setCfg($pdo, 'dashboard_refresh_segundos', $refresh);
+        audit($pdo,'config_geral','configuracoes',null,"Meta canc: $meta_canc | Refresh: {$refresh}s");
+        $sucesso = "Configurações salvas!";
+    }
 }
 
 /* ── POST: Meta OTIF ─────────────────────────────────────────── */
 if (isset($_POST['salvar_otif'])) {
+    // Verificar CSRF token
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $erro = "Token de segurança inválido.";
+    } else {
     $meta    = max(0, min(100, (float)($_POST['otif_meta']    ?? 95)));
     $alerta  = max(0, min(100, (float)($_POST['otif_alerta']  ?? 85)));
     $critico = max(0, min(100, (float)($_POST['otif_critico'] ?? 70)));
@@ -92,24 +111,33 @@ if (isset($_POST['salvar_otif'])) {
 
 /* ── POST: Meta Devoluções ───────────────────────────────────── */
 if (isset($_POST['salvar_dev'])) {
-    $valor   = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_valor']   ?? 5000));
-    $alerta  = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_alerta']  ?? 3000));
-    $critico = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_critico'] ?? 1000));
-    $desc    = trim($_POST['dev_descricao'] ?? 'Meta geral de devoluções');
-    $existing = getMeta($pdo, 'devolucoes', 'geral');
-    if ($existing) {
-        $pdo->prepare("UPDATE metas SET valor=?,valor_alerta=?,valor_critico=?,descricao=?,updated_at=NOW() WHERE id=?")
-            ->execute([$valor, $alerta, $critico, $desc, $existing['id']]);
+    // Verificar CSRF token
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $erro = "Token de segurança inválido.";
     } else {
-        $pdo->prepare("INSERT INTO metas (tipo,escopo,valor,valor_alerta,valor_critico,descricao) VALUES ('devolucoes','geral',?,?,?,?)")
-            ->execute([$valor, $alerta, $critico, $desc]);
+        $valor   = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_valor']   ?? 5000));
+        $alerta  = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_alerta']  ?? 3000));
+        $critico = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_critico'] ?? 1000));
+        $desc    = trim($_POST['dev_descricao'] ?? 'Meta geral de devoluções');
+        $existing = getMeta($pdo, 'devolucoes', 'geral');
+        if ($existing) {
+            $pdo->prepare("UPDATE metas SET valor=?,valor_alerta=?,valor_critico=?,descricao=?,updated_at=NOW() WHERE id=?")
+                ->execute([$valor, $alerta, $critico, $desc, $existing['id']]);
+        } else {
+            $pdo->prepare("INSERT INTO metas (tipo,escopo,valor,valor_alerta,valor_critico,descricao) VALUES ('devolucoes','geral',?,?,?,?)")
+                ->execute([$valor, $alerta, $critico, $desc]);
+        }
+        audit($pdo,'config_dev','metas',null,"Devol meta:R${valor} alerta:R${alerta} crítico:R${critico}");
+        $sucesso = "Meta de Devoluções salva!";
     }
-    audit($pdo,'config_dev','metas',null,"Devol meta:R${valor} alerta:R${alerta} crítico:R${critico}");
-    $sucesso = "Meta de Devoluções salva!";
 }
 
 /* ── POST: Meta Devoluções individual (vendedor) ─────────────── */
 if (isset($_POST['salvar_dev_vend'])) {
+    // Verificar CSRF token
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $erro = "Token de segurança inválido.";
+    } else {
     $vid     = (int)($_POST['dev_vend_id'] ?? 0);
     $valor   = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_vend_valor']   ?? 0));
     $alerta  = max(0, (float)str_replace(['.',',' ],['','.'], $_POST['dev_vend_alerta']  ?? 0));
@@ -189,6 +217,7 @@ include $_SERVER['DOCUMENT_ROOT'] . '/includes/header.php';
             </div>
             <?php endif; ?>
             <form method="POST" enctype="multipart/form-data" class="flex gap-3">
+                <?= csrfField() ?>
                 <input type="file" name="logo" accept="image/*"
                        class="flex-1 p-2.5 bg-gray-700 rounded-xl border border-gray-600 text-sm">
                 <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl font-bold text-sm">Upload</button>
@@ -202,6 +231,7 @@ include $_SERVER['DOCUMENT_ROOT'] . '/includes/header.php';
                 <i class="fas fa-gear text-gray-400"></i> Configurações Gerais
             </h2>
             <form method="POST" class="space-y-4">
+                <?= csrfField() ?>
                 <div>
                     <label class="block text-sm font-semibold text-gray-300 mb-1.5">Nome do App</label>
                     <input type="text" name="nome_app" value="<?= htmlspecialchars($nome_app) ?>" required
@@ -269,6 +299,7 @@ include $_SERVER['DOCUMENT_ROOT'] . '/includes/header.php';
             </div>
 
             <form method="POST" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <?= csrfField() ?>
                 <div>
                     <label class="block text-sm font-semibold text-emerald-400 mb-1.5">
                         <i class="fas fa-circle-check mr-1"></i> Meta (% mínimo ideal)
@@ -321,6 +352,7 @@ include $_SERVER['DOCUMENT_ROOT'] . '/includes/header.php';
                 Quanto menor o valor de devolução, melhor.
             </p>
             <form method="POST" class="space-y-4">
+                <?= csrfField() ?>
                 <div class="bg-gray-900/50 rounded-xl p-3 mb-2 text-xs text-gray-400 flex items-start gap-2">
                     <i class="fas fa-circle-info text-blue-400 mt-0.5 flex-shrink-0"></i>
                     <span><strong class="text-emerald-400">Alerta</strong> = abaixo disto está ótimo (verde).
@@ -401,6 +433,7 @@ include $_SERVER['DOCUMENT_ROOT'] . '/includes/header.php';
                     <span class="text-yellow-400 text-xs">Alerta: R$ <?= number_format($mv['valor_alerta'],2,',','.') ?></span>
                     <span class="text-red-400 text-xs">Crítico: R$ <?= number_format($mv['valor_critico'],2,',','.') ?></span>
                     <form method="POST" class="inline" onsubmit="return confirm('Remover meta individual?')">
+                        <?= csrfField() ?>
                         <input type="hidden" name="excluir_meta_id" value="<?= $mv['id'] ?>">
                         <button type="submit" class="text-gray-600 hover:text-red-400 transition text-xs">
                             <i class="fas fa-trash"></i>
@@ -413,6 +446,7 @@ include $_SERVER['DOCUMENT_ROOT'] . '/includes/header.php';
 
             <!-- Adicionar nova meta individual -->
             <form method="POST" class="grid grid-cols-2 sm:grid-cols-4 gap-3 items-end">
+                <?= csrfField() ?>
                 <div class="col-span-2 sm:col-span-1">
                     <label class="block text-xs font-semibold text-gray-400 mb-1">Vendedor</label>
                     <select name="dev_vend_id" required

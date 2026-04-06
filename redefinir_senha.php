@@ -15,17 +15,22 @@ if (!$user) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $user) {
-    $senha  = $_POST['senha'] ?? '';
-    $senha2 = $_POST['senha2'] ?? '';
-    if (strlen($senha) < 6) {
-        $erro = "A senha deve ter pelo menos 6 caracteres.";
-    } elseif ($senha !== $senha2) {
-        $erro = "As senhas não coincidem.";
+    // Verificar CSRF token
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        $erro = "Token de segurança inválido. Recarregue a página e tente novamente.";
     } else {
-        $hash = password_hash($senha, PASSWORD_BCRYPT);
-        $pdo->prepare("UPDATE usuarios SET senha = ?, reset_token = NULL, reset_expiry = NULL WHERE id = ?")
-            ->execute([$hash, $user['id']]);
-        $sucesso = "Senha redefinida com sucesso!";
+        $senha  = $_POST['senha'] ?? '';
+        $senha2 = $_POST['senha2'] ?? '';
+        if (strlen($senha) < 6) {
+            $erro = "A senha deve ter pelo menos 6 caracteres.";
+        } elseif ($senha !== $senha2) {
+            $erro = "As senhas não coincidem.";
+        } else {
+            $hash = password_hash($senha, PASSWORD_BCRYPT);
+            $pdo->prepare("UPDATE usuarios SET senha = ?, reset_token = NULL, reset_expiry = NULL WHERE id = ?")
+                ->execute([$hash, $user['id']]);
+            $sucesso = "Senha redefinida com sucesso!";
+        }
     }
 }
 ?>
@@ -64,6 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $user) {
                 <div class="bg-red-900/50 border border-red-500 p-4 rounded-xl mb-6 text-sm"><?= htmlspecialchars($erro) ?></div>
             <?php endif; ?>
             <form method="POST" class="space-y-5">
+                <?= csrfField() ?>
                 <div>
                     <label class="block mb-2 text-gray-300 text-sm font-medium">Nova Senha</label>
                     <input type="password" name="senha" required minlength="6"
