@@ -118,9 +118,11 @@
 ### 📈 Dashboards & Relatórios
 - `dashboard_geral.php` - Dashboard principal (KPIs gerais)
 - `dashboard_agendamentos.php` - Agendamentos pendentes
-- `dashboard_otif.php` - Métrica On-Time In-Full
+- `dashboard_otif.php` - Métrica On-Time In-Full com gráficos avançados
 - `dashboard_cancelamentos.php` - Análise de cancelamentos
-- `relatorio_diario.php` - Relatório diário detalhado
+- `dashboard_devolucoes.php` - Controle de devoluções
+- `relatorio_expedicao_diario.php` - Relatório diário detalhado
+- `exportar_otif.php` - Exportação de relatórios OTIF em PDF
 
 ### 👥 Gestão Administrativa
 - `admin/usuarios.php` - CRUD de usuários
@@ -128,6 +130,12 @@
 - `admin/motoristas.php` - Gestão de motoristas
 - `admin/rotas.php` - Gestão de rotas
 - `admin/configuracoes.php` - Parâmetros do sistema
+
+### 🔍 Sistema de Busca Global
+- Busca integrada no header (`busca.php`)
+- Modal automático para mapas OTIF
+- Pesquisa "Ver Tudo" sem filtros de data
+- Resultados categorizados por tipo
 
 ## 🚀 Instalação & Setup
 
@@ -288,6 +296,27 @@ Proibida reprodução, distribuição ou uso comercial sem autorização.
 
 ---
 
-**Última atualização**: Março 2026
-**Versão**: 1.1.0 (Installation & Database)
-**Versioning**: Git Tags - `v1.0.0`, `v1.0.1`, `v1.1.0`
+**Última atualização**: Abril 2026
+**Versão**: 1.2.0 (OTIF Enhancements & Bug Fixes)
+**Versioning**: Git Tags - `v1.0.0`, `v1.0.1`, `v1.1.0`, `v1.2.0`
+
+## 🆕 Últimas Atualizações (v1.2.0)
+
+### ✨ Novas Funcionalidades
+- **Sistema de Busca Global**: Busca integrada no header com resultados categorizados
+- **Modal Automático OTIF**: Abrir detalhes de mapa diretamente da busca
+- **Dashboard OTIF Aprimorado**: Gráficos de "Ticket Médio por Rota" mostrando todas as rotas
+- **Aba Divergências Inteligente**: Carregamento automático de dados ao navegar
+- **Pesquisa "Ver Tudo"**: Busca abrangente sem restrições de data
+
+### 🐛 Correções Críticas
+- **Erro 500 no botão "Ver Tudo"**: Corrigido problema de queries SQL inválidas
+- **Modal não abria da busca**: Implementado parâmetro `modal_detalhes` na URL
+- **Aba Divergências vazia**: Carregamento automático ao clicar na aba
+- **Gráfico OTIF incompleto**: Todas as rotas agora aparecem no "Ticket Médio por Rota"
+
+### 🔧 Melhorias Técnicas
+- **Queries SQL robustas**: Lógica condicional para cláusulas WHERE vazias
+- **UX aprimorada**: Navegação fluida entre abas do modal OTIF
+- **Performance**: Otimização de queries com LEFT JOIN e COALESCE
+- **Segurança**: Manutenção de prepared statements em todas as queries
