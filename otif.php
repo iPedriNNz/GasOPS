@@ -13,10 +13,8 @@ $is_edit  = in_array($role, ['admin','expedicao']);
 $uid      = $_SESSION['user_id'];
 
 function calcFinalizacao(string $data_entrega): string {
-    $dow = (int)date('N', strtotime($data_entrega));
-    if ($dow === 5) return date('Y-m-d', strtotime($data_entrega . ' +3 days'));
-    if ($dow === 6) return date('Y-m-d', strtotime($data_entrega . ' +2 days'));
-    return date('Y-m-d', strtotime($data_entrega . ' +1 day'));
+    // Fechamento automático após 48 horas
+    return date('Y-m-d', strtotime($data_entrega . ' +2 days'));
 }
 
 try {

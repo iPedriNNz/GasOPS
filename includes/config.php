@@ -110,32 +110,16 @@ if (mt_rand(1, 20) === 1) {
             ")->execute([$hoje]);
         }
 
-        // ── Auto-entregar pedidos em_rota respeitando fim de semana ──
-        // Sexta → finaliza na segunda; Sábado → finaliza na segunda; demais → +1 dia
-        $hoje_dow = (int)date('N'); // 1=seg … 7=dom
-        // Só roda a auto-entrega em dias úteis (seg-sex)
-        if ($hoje_dow <= 5) {
-            // data_fechamento que já passou do prazo de finalização
-            // Sex(5) → prazo = data+3; Sab(6) → data+2; outros → data+1
-            $pdo->query("
-                UPDATE pedidos
-                SET status = 'entregue', hora_entrega = NOW()
-                WHERE status = 'em_rota'
-                  AND arquivado = 0
-                  AND (
-                    -- gerado sexta: finaliza na segunda (3 dias depois)
-                    (DAYOFWEEK(data_fechamento) = 6 AND CURDATE() >= DATE_ADD(data_fechamento, INTERVAL 3 DAY))
-                    OR
-                    -- gerado sábado: finaliza na segunda (2 dias depois)
-                    (DAYOFWEEK(data_fechamento) = 7 AND CURDATE() >= DATE_ADD(data_fechamento, INTERVAL 2 DAY))
-                    OR
-                    -- demais dias: finaliza no dia seguinte
-                    (DAYOFWEEK(data_fechamento) NOT IN (6,7) AND CURDATE() >= DATE_ADD(data_fechamento, INTERVAL 1 DAY))
-                  )
-            ");
-        }
+        // ── Auto-entregar pedidos em_rota com 48 horas ──────────────
+        $pdo->query("
+            UPDATE pedidos
+            SET status = 'entregue', hora_entrega = NOW()
+            WHERE status = 'em_rota'
+              AND arquivado = 0
+              AND CURDATE() >= DATE_ADD(data_fechamento, INTERVAL 2 DAY)
+        ");
 
-        // Pedidos de corte: em_rota → carregado (mesma lógica de fim de semana)
+        // ── Pedidos de corte: em_rota → carregado (48 horas) ──────
         try {
             $pdo->query("
                 UPDATE pedidos_corte
@@ -143,28 +127,9 @@ if (mt_rand(1, 20) === 1) {
                     carregado_em = NOW()
                 WHERE status = 'em_rota'
                   AND arquivado = 0
-                  AND updated_at <= DATE_SUB(NOW(), INTERVAL 1 DAY)
+                  AND updated_at <= DATE_SUB(NOW(), INTERVAL 2 DAY)
             ");
         } catch (Throwable $e) { error_log("[auto-corte-em_rota] " . $e->getMessage()); }
-
-        // Substituir a query acima pelo bloco com fim de semana:
-        try {
-            if ($hoje_dow <= 5) {
-                $pdo->query("
-                    UPDATE pedidos_corte
-                    SET status = 'carregado', carregado_em = NOW()
-                    WHERE status = 'em_rota'
-                      AND arquivado = 0
-                      AND (
-                        (DAYOFWEEK(DATE(updated_at)) = 6 AND CURDATE() >= DATE_ADD(DATE(updated_at), INTERVAL 3 DAY))
-                        OR
-                        (DAYOFWEEK(DATE(updated_at)) = 7 AND CURDATE() >= DATE_ADD(DATE(updated_at), INTERVAL 2 DAY))
-                        OR
-                        (DAYOFWEEK(DATE(updated_at)) NOT IN (6,7) AND CURDATE() >= DATE_ADD(DATE(updated_at), INTERVAL 1 DAY))
-                      )
-                ");
-            }
-        } catch (Throwable $e) { error_log("[auto-corte-em_rota-fds] " . $e->getMessage()); }
 
         // ── Arquivar registros concluídos > 7 dias ───────────────
         $pdo->query("
