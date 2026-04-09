@@ -13,8 +13,10 @@ $is_edit  = in_array($role, ['admin','expedicao']);
 $uid      = $_SESSION['user_id'];
 
 function calcFinalizacao(string $data_entrega): string {
-    // Fechamento automático após 48 horas
-    return date('Y-m-d', strtotime($data_entrega . ' +2 days'));
+    $dow = (int)date('N', strtotime($data_entrega));
+    if ($dow === 5) return date('Y-m-d', strtotime($data_entrega . ' +3 days'));
+    if ($dow === 6) return date('Y-m-d', strtotime($data_entrega . ' +2 days'));
+    return date('Y-m-d', strtotime($data_entrega . ' +1 day'));
 }
 
 try {
@@ -106,6 +108,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
         }
         $cnt = count($pedidos_arr);
         if ($cnt > 0) $pdo->prepare("UPDATE otif_mapas SET total_entregas=? WHERE id=?")->execute([$cnt,$mapa_id]);
+
+        // ── Atualizar precedência de roteirização ─────────────────
+        // Só processa se a rota foi informada e há pedidos com cliente
+        if ($rota_id && !empty($pedidos_enrich)) {
+            try {
+                // Montar lista de clientes em ordem, deduplicated (primeira ocorrência)
+                $clientes_seq = [];
+                $seen_cli = [];
+                foreach ($pedidos_arr as $np) {
+                    $cli = trim($pedidos_enrich[$np]['cliente'] ?? '');
+                    if ($cli === '' || in_array($cli, $seen_cli)) continue;
+                    $seen_cli[]    = $cli;
+                    $clientes_seq[] = $cli;
+                }
+
+                // Registrar frequência por rota
+                $upsert_cr = $pdo->prepare("
+                    INSERT INTO otif_cliente_rota (rota_id, cliente_nome, total_mapas, ultimo_mapa)
+                    VALUES (?, ?, 1, ?)
+                    ON DUPLICATE KEY UPDATE
+                        total_mapas = total_mapas + 1,
+                        ultimo_mapa = VALUES(ultimo_mapa)
+                ");
+                foreach ($clientes_seq as $cli) {
+                    $upsert_cr->execute([$rota_id, $cli, $mapa_id]);
+                }
+
+                // Registrar pares de precedência: para cada par (i, j) onde i < j,
+                // cliente_a (posição i) precede cliente_b (posição j)
+                $upsert_prec = $pdo->prepare("
+                    INSERT INTO otif_precedencia (rota_id, cliente_a, cliente_b, contagem)
+                    VALUES (?, ?, ?, 1)
+                    ON DUPLICATE KEY UPDATE contagem = contagem + 1
+                ");
+                $n = count($clientes_seq);
+                for ($i = 0; $i < $n; $i++) {
+                    for ($j = $i + 1; $j < $n; $j++) {
+                        $upsert_prec->execute([$rota_id, $clientes_seq[$i], $clientes_seq[$j]]);
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log("[roteirizacao] " . $e->getMessage());
+            }
+        }
+
         header('Location: otif.php'); exit;
     }
 }
@@ -153,26 +200,25 @@ $busca    = trim($_GET['q']       ?? '');
 $pag      = max(1,(int)($_GET['p'] ?? 1));
 $por_pag  = 20; $offset = ($pag-1)*$por_pag;
 
-// Pesquisa geral: ignora filtro de datas se houver busca
-$pesquisa_geral = $pesquisa_geral || !empty($busca);
+// Ignora filtro de datas se a busca for por número de mapa (só dígitos)
+$busca_ignora_data = $busca && preg_match('/^\d+$/', $busca);
 
-$where  = $pesquisa_geral ? [] : ['m.data_entrega BETWEEN ? AND ?'];
-$params = $pesquisa_geral ? [] : [$data_ini, $data_fim];
+$where  = ($pesquisa_geral && $busca) || $busca_ignora_data ? [] : ['m.data_entrega BETWEEN ? AND ?'];
+$params = ($pesquisa_geral && $busca) || $busca_ignora_data ? [] : [$data_ini, $data_fim];
 if ($rota_f)               { $where[] = "m.rota_id=?";   $params[] = $rota_f; }
 if ($status_f !== 'todos') { $where[] = "m.status=?";    $params[] = $status_f; }
 if ($busca)                { $where[] = "(m.numero_mapa LIKE ? OR rt.nome LIKE ?)"; $params[] = "%$busca%"; $params[] = "%$busca%"; }
 $ws = implode(' AND ', $where);
-$where_clause = $ws ? "WHERE $ws" : "";
 
-$res_stmt = $pdo->prepare("SELECT COUNT(*) AS total_mapas, SUM(total_entregas) AS total_entregas, SUM(total_divergencias) AS total_diverg, SUM(total_entregas-total_divergencias) AS total_ok, SUM(CASE WHEN status='em_aberto' THEN 1 ELSE 0 END) AS em_aberto FROM otif_mapas m LEFT JOIN rotas rt ON m.rota_id=rt.id $where_clause");
+$res_stmt = $pdo->prepare("SELECT COUNT(*) AS total_mapas, SUM(total_entregas) AS total_entregas, SUM(total_divergencias) AS total_diverg, SUM(total_entregas-total_divergencias) AS total_ok, SUM(CASE WHEN status='em_aberto' THEN 1 ELSE 0 END) AS em_aberto FROM otif_mapas m LEFT JOIN rotas rt ON m.rota_id=rt.id WHERE $ws");
 $res_stmt->execute($params); $res = $res_stmt->fetch();
 $otif_pct = ($res['total_entregas']??0) > 0 ? round((($res['total_ok']??0)/($res['total_entregas']))*100,1) : 0;
 
-$cnt_stmt = $pdo->prepare("SELECT COUNT(*) FROM otif_mapas m LEFT JOIN rotas rt ON m.rota_id=rt.id $where_clause");
+$cnt_stmt = $pdo->prepare("SELECT COUNT(*) FROM otif_mapas m LEFT JOIN rotas rt ON m.rota_id=rt.id WHERE $ws");
 $cnt_stmt->execute($params); $total_reg = (int)$cnt_stmt->fetchColumn();
 $total_pag = max(1,ceil($total_reg/$por_pag));
 
-$mapas_stmt = $pdo->prepare("SELECT m.*, rt.nome AS rota_nome, mt.nome AS motorista_nome, mt.placa AS motorista_placa, mt.peso_max_kg, u.nome AS criador_nome, (SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id=m.id) AS qtd_pedidos, (SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id=m.id AND tem_divergencia=1) AS qtd_div_pedidos FROM otif_mapas m LEFT JOIN rotas rt ON m.rota_id=rt.id LEFT JOIN motoristas mt ON m.motorista_id=mt.id LEFT JOIN usuarios u ON m.usuario_id=u.id $where_clause ORDER BY m.data_entrega DESC, m.id DESC LIMIT $por_pag OFFSET $offset");
+$mapas_stmt = $pdo->prepare("SELECT m.*, rt.nome AS rota_nome, mt.nome AS motorista_nome, mt.placa AS motorista_placa, mt.peso_max_kg, u.nome AS criador_nome, (SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id=m.id) AS qtd_pedidos, (SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id=m.id AND tem_divergencia=1) AS qtd_div_pedidos FROM otif_mapas m LEFT JOIN rotas rt ON m.rota_id=rt.id LEFT JOIN motoristas mt ON m.motorista_id=mt.id LEFT JOIN usuarios u ON m.usuario_id=u.id WHERE $ws ORDER BY m.data_entrega DESC, m.id DESC LIMIT $por_pag OFFSET $offset");
 $mapas_stmt->execute($params); $mapas = $mapas_stmt->fetchAll();
 
 try { $rotas_f   = $pdo->query("SELECT id, nome FROM rotas ORDER BY nome")->fetchAll(); } catch(Exception $e){$rotas_f=[];}
@@ -187,28 +233,6 @@ if (isset($_GET['editar']) && is_numeric($_GET['editar'])) {
 }
 $mapa_div_id = (isset($_GET['divergencias']) && is_numeric($_GET['divergencias'])) ? (int)$_GET['divergencias'] : 0;
 $qs_base = http_build_query(array_filter(['range'=>$range,'ini'=>($_GET['ini']??''),'fim'=>($_GET['fim']??''),'rota'=>$rota_f?:null,'status'=>$status_f!=='todos'?$status_f:null,'q'=>$busca?:null,'pesquisa_geral'=>$pesquisa_geral?'1':null]));
-
-// ── Modal detalhes automático ───────────────────────────────
-$modal_detalhes_id = (isset($_GET['modal_detalhes']) && is_numeric($_GET['modal_detalhes'])) ? (int)$_GET['modal_detalhes'] : 0;
-$modal_detalhes_data = null;
-if ($modal_detalhes_id > 0) {
-    $stmt_modal = $pdo->prepare("
-        SELECT m.*, rt.nome AS rota_nome, mt.nome AS motorista_nome, mt.placa AS motorista_placa, mt.peso_max_kg,
-               u.nome AS criador_nome,
-               (SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id=m.id) AS qtd_pedidos,
-               (SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id=m.id AND tem_divergencia=1) AS qtd_div_pedidos,
-               CASE WHEN m.total_entregas > 0 THEN ROUND((m.total_entregas - m.total_divergencias) / m.total_entregas * 100, 1) ELSE NULL END AS otif_pct,
-               CASE WHEN m.peso_total_kg IS NOT NULL AND mt.peso_max_kg IS NOT NULL AND mt.peso_max_kg > 0 THEN ROUND(m.peso_total_kg / mt.peso_max_kg * 100, 1) ELSE NULL END AS peso_pct,
-               CASE WHEN m.valor_total IS NOT NULL AND m.valor_total > 0 THEN ROUND(m.valor_frete / m.valor_total * 100, 2) ELSE NULL END AS pct_frete
-        FROM otif_mapas m
-        LEFT JOIN rotas rt ON m.rota_id = rt.id
-        LEFT JOIN motoristas mt ON m.motorista_id = mt.id
-        LEFT JOIN usuarios u ON m.usuario_id = u.id
-        WHERE m.id = ?
-    ");
-    $stmt_modal->execute([$modal_detalhes_id]);
-    $modal_detalhes_data = $stmt_modal->fetch();
-}
 
 include 'includes/header.php';
 ?>
@@ -276,7 +300,7 @@ include 'includes/header.php';
         ?>
         <a href="?<?= $pesquisa_geral ? $qs_nm : $qs_pg ?>"
            class="px-3 py-1.5 rounded-full text-sm font-medium transition flex items-center gap-1 <?= $pesquisa_geral?'bg-red-600 hover:bg-red-700 text-white':'bg-gray-700 hover:bg-gray-600 text-gray-300' ?>">
-            <i class="fas <?= $pesquisa_geral?'fa-xmark':'fa-magnifying-glass' ?>"></i> <?= $pesquisa_geral?'Sem Filtro':'Ver Tudo' ?>
+            <i class="fas <?= $pesquisa_geral?'fa-xmark':'fa-magnifying-glass' ?>"></i> <?= $pesquisa_geral?'Sem Filtro':'Pesquisa Geral' ?>
         </a>
     </div>
     <form method="GET" class="flex flex-wrap gap-2 items-center">
@@ -623,18 +647,23 @@ include 'includes/header.php';
     </div>
     <!-- Step 1: Upload -->
     <div id="imp-step-upload" class="p-5 space-y-4">
-        <div class="grid grid-cols-1 gap-3 text-xs text-center">
+        <div class="grid grid-cols-2 gap-3 text-xs text-center">
             <div class="bg-emerald-950/40 border border-emerald-800 rounded-xl p-3">
                 <i class="fas fa-table text-emerald-400 text-xl mb-1 block"></i>
-                <p class="text-emerald-300 font-bold">CSV é o formato recomendado</p>
-                <p class="text-gray-500 mt-0.5">Exportar do NL Gestão como CSV (pe_rel_mapa). Extração 100% precisa.</p>
+                <p class="text-emerald-300 font-bold">CSV recomendado</p>
+                <p class="text-gray-500 mt-0.5">Exportar do NL Gestão como CSV. Extração 100% precisa.</p>
+            </div>
+            <div class="bg-blue-950/30 border border-blue-900 rounded-xl p-3">
+                <i class="fas fa-file-pdf text-blue-400 text-xl mb-1 block"></i>
+                <p class="text-blue-300 font-bold">PDF também aceito</p>
+                <p class="text-gray-500 mt-0.5">Relatório pe_rel_mapa. Valores por pedido não disponíveis.</p>
             </div>
         </div>
         <label id="imp-dropzone" class="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-blue-800 rounded-2xl cursor-pointer bg-blue-950/20 hover:bg-blue-950/40 transition group">
             <i class="fas fa-cloud-arrow-up text-3xl text-blue-600 group-hover:text-blue-400 mb-2 transition"></i>
             <span class="text-sm text-gray-400 group-hover:text-gray-200 transition">Clique ou arraste o arquivo aqui</span>
             <span class="text-xs text-gray-600 mt-1" id="imp-file-name">CSV ou PDF</span>
-            <input type="file" id="imp-file-input" accept=".csv,text/csv" class="hidden">
+            <input type="file" id="imp-file-input" accept=".csv,.pdf,application/pdf,text/csv" class="hidden">
         </label>
         <div id="imp-erro" class="hidden bg-red-900/40 border border-red-700 rounded-xl px-4 py-3 text-sm text-red-300"></div>
         <button id="imp-btn-extrair" onclick="impExtrair()" disabled class="w-full btn-primary py-2.5 rounded-xl font-bold text-sm opacity-40 cursor-not-allowed transition">
@@ -650,7 +679,7 @@ include 'includes/header.php';
     <div id="imp-step-preview" class="hidden p-5 space-y-4">
         <div id="imp-aviso-pdf" class="hidden bg-yellow-950/40 border border-yellow-800 rounded-xl px-4 py-2 text-xs text-yellow-400 flex items-center gap-2">
             <i class="fas fa-triangle-exclamation text-base flex-shrink-0"></i>
-            <span>Arquivo CSV: valores individuais dos pedidos não disponíveis no formato simples. Certifique-se de que os dados estão completos.</span>
+            <span>Arquivo PDF: valores individuais dos pedidos não disponíveis. Use o CSV para importação completa.</span>
         </div>
         <div class="bg-blue-950/30 border border-blue-900 rounded-xl px-4 py-2 text-xs text-blue-400 flex items-center gap-2">
             <i class="fas fa-circle-check text-base"></i><span>Dados extraídos. Confira e ajuste antes de cadastrar.</span>
@@ -820,7 +849,6 @@ function detTab(n) {
     const ab = document.getElementById('tab-btn-'+n);
     ab.classList.add('border-[var(--primary)]','text-[var(--primary)]');
     ab.classList.remove('border-transparent','text-gray-500');
-    if (n === 'diverg' && _detMapa) _carregarDiverg(_detMapa.id);
 }
 function fecharDetalhe() { document.getElementById('modal-detalhe').classList.add('hidden'); _detMapa=null; }
 
@@ -1008,9 +1036,8 @@ async function impExtrair(){
     const file=fi.files[0]; impMostrarStep('loading');
     try {
         let dados;
-        document.getElementById('imp-loading-msg').textContent='Lendo CSV...';
-        _impIsPdf=false;
-        dados=await impParsearCSV(file);
+        if (file.name.toLowerCase().endsWith('.csv')||file.type.includes('csv')) { document.getElementById('imp-loading-msg').textContent='Lendo CSV...'; _impIsPdf=false; dados=await impParsearCSV(file); }
+        else { document.getElementById('imp-loading-msg').textContent='Lendo PDF...'; _impIsPdf=true; dados=await impParsearPDF(file); }
         impPreencherPreview(dados); impMostrarStep('preview');
     } catch(err) {
         impMostrarStep('upload');
@@ -1022,67 +1049,67 @@ async function impParsearCSV(file){
     function pL(line){const r=[];let c='',q=false;for(const ch of line){if(ch==='"'){q=!q;}else if(ch===','&&!q){r.push(c.trim());c='';}else c+=ch;}r.push(c.trim());return r;}
     function pBR(s){if(!s)return null;s=s.replace(/"/g,'').trim();if(!s||s==='0,00')return null;const n=parseFloat(s.replace(/\./g,'').replace(',','.'));return isNaN(n)?null:n;}
     const rows=text.split(/\r?\n/).map(pL);
-
-    // Extrai cabeçalho do mapa
     const nroRaw=(rows[0][3]||'').replace(/"/g,'').trim();
-    const dataRaw=(rows[0][8]||'').replace(/"/g,'').trim();
+    const dataRaw=(rows[0][6]||'').replace(/"/g,'').trim();
     const nroMapa=nroRaw?String(parseInt(nroRaw,10)):'';
     let dataMapa=new Date().toISOString().slice(0,10);
     if(dataRaw.match(/\d{2}\/\d{2}\/\d{4}/)){const p=dataRaw.split('/');dataMapa=`${p[2]}-${p[1]}-${p[0]}`;}
-
-    // Extrai localidade/rota
     const rotaNome=(rows[1][1]||'').replace(/"/g,'').trim();
-    const rcm=rotaNome.match(/^(\d+)/);
-    const rotaCod=rcm?rcm[1]:null;
-
-    // Extrai motorista
     const motoristaNome=(rows[4][1]||'').replace(/"/g,'').trim();
-
-    // Extrai peso e valor total
+    const rcm=rotaNome.match(/^(\d+)/); const rotaCod=rcm?rcm[1]:null;
     let pesoKg=null,valorTotal=null;
     for(const row of rows){
-        if((row[0]||'').startsWith('Peso bruto')||row[0]==='Peso bruto:')pesoKg=pBR(row[1]);
+        if((row[0]||'').startsWith('Peso bruto'))pesoKg=pBR(row[1]);
+        if((row[4]||'').replace(/"/g,'').trim()==='Total:')valorTotal=pBR(row[6]);
     }
-    // Procura total na linha correta
-    for(let i=0;i<rows.length;i++){
-        if((rows[i][5]||'').trim()==='Total:'){valorTotal=pBR(rows[i][6]);break;}
-    }
-
-    // Extrai pedidos - começam após o cabeçalho "Cliente,Pedido,Carga..."
     const pedidos=[]; const sp=new Set();
-    let headerIdx=-1;
-    for(let i=0;i<rows.length;i++){
-        if((rows[i][0]||'').toLowerCase()==='cliente'&&(rows[i][2]||'').toLowerCase()==='pedido'){
-            headerIdx=i;break;
-        }
+    for(let i=11;i<rows.length;i++){
+        const row=rows[i]; if(!row||row.length<3)continue;
+        const pr=(row[2]||'').replace(/"/g,'').trim();
+        const m=pr.match(/^(\d{6,7})\/(\d{3,})$/); if(!m)continue;
+        const np=m[1]; if(sp.has(np))continue; sp.add(np);
+        const cr=(row[0]||'').replace(/"/g,'').trim();
+        const v9=(row[9]||'').replace(/"/g,'').trim();
+        const v8=(row[8]||'').replace(/"/g,'').trim();
+        const vr=(v8==='0,00'&&v9&&v9.match(/^\d/))?v9:v8;
+        const valor=pBR(vr);
+        let codCli=null,nomeCli=null;
+        const cm=cr.match(/^(\d{5,6})\s*-\s*(.+)$/);
+        if(cm){codCli=cm[1];nomeCli=cm[2].trim().replace(/\s*\*?\s*$/,'').trim();}
+        pedidos.push({num:np,valor,cliente:nomeCli,cod_cli:codCli});
     }
-    if(headerIdx>0){
-        for(let i=headerIdx+1;i<rows.length;i++){
-            const row=rows[i];if(!row||row.length<3)continue;
-            const cliente=(row[0]||'').replace(/"/g,'').trim();
-            if(!cliente||cliente.startsWith('Peso')||cliente.startsWith(','))break; // Fim dos pedidos
-            const pedidoRaw=(row[2]||'').replace(/"/g,'').trim();
-            if(!pedidoRaw)continue;
-            // Extrai número do pedido (está em formato "440519/302", queremos só "440519")
-            const m=pedidoRaw.match(/^(\d{6})/);
-            if(!m)continue;
-            const np=m[1];
-            if(sp.has(np))continue;
-            sp.add(np);
-            // Extrai cliente (formato: "75422 - APARECIDO DONIZETI MARCIANO")
-            let nomeCli=null;
-            const cm=cliente.match(/^(\d{5,6})\s*-\s*(.+)$/);
-            if(cm){nomeCli=cm[2].trim();}
-            // Extrai valor na coluna 10
-            const valor=pBR(row[10]);
-            pedidos.push({num:np,valor,cliente:nomeCli,cod_cli:cm?cm[1]:null});
-        }
+    return {numero_mapa:nroMapa,data_mapa:dataMapa,rota_nome:rotaNome,rota_cod:rotaCod,motorista_nome:motoristaNome,peso_kg:pesoKg,valor_total:valorTotal,pedidos};
+}
+async function impParsearPDF(file){
+    const buf=await file.arrayBuffer();
+    const pdf=await pdfjsLib.getDocument({data:buf}).promise;
+    let txt='';
+    for(let i=1;i<=pdf.numPages;i++){
+        const page=await pdf.getPage(i),tc=await page.getTextContent(),lm={};
+        tc.items.forEach(it=>{const y=Math.round(it.transform[5]);if(!lm[y])lm[y]=[];lm[y].push({x:it.transform[4],s:it.str});});
+        Object.keys(lm).sort((a,b)=>b-a).forEach(y=>{txt+=lm[y].sort((a,b)=>a.x-b.x).map(i=>i.s).join(' ')+'\n';});
     }
+    const mN=txt.match(/\b(0{3,}\d{3,8})\b/);
+    const nroMapa=mN?String(parseInt(mN[1],10)):'';
+    let dataMapa=new Date().toISOString().slice(0,10);
+    const mD=txt.match(/Data[:\s]+(\d{2})\/(\d{2})\/(\d{4})/);
+    if(mD)dataMapa=`${mD[3]}-${mD[2]}-${mD[1]}`;
+    const mR=txt.match(/Localidade[:\s]+(\d+\s*-\s*[^\n]+)/);
+    const rotaNome=mR?mR[1].trim():null;
+    const rcm=rotaNome&&rotaNome.match(/^(\d+)/);const rotaCod=rcm?rcm[1]:null;
+    const mM=txt.match(/Motorista[:\s]+([A-ZÁÉÍÓÚÀÂÃÕÇÊ][^\n]+)/);
+    const motoristaNome=mM?mM[1].trim():null;
+    const mP=txt.match(/Peso\s+bruto[:\s]+([\d.,]+)/i);
+    const pesoKg=mP?parseFloat(mP[1].replace(/\./g,'').replace(',','.')):null;
+    const mT=txt.match(/Total[:\s]+([\d.]+,\d{2})/i);
+    const valorTotal=mT?parseFloat(mT[1].replace(/\./g,'').replace(',','.')):null;
+    const pedidos=[]; const sp=new Set(); const pr=/\b(\d{6,7})\/(\d{3,})\b/g; let m;
+    while((m=pr.exec(txt))!==null){if(!sp.has(m[1])){sp.add(m[1]);pedidos.push({num:m[1],valor:null,cliente:null,cod_cli:null});}}
     return {numero_mapa:nroMapa,data_mapa:dataMapa,rota_nome:rotaNome,rota_cod:rotaCod,motorista_nome:motoristaNome,peso_kg:pesoKg,valor_total:valorTotal,pedidos};
 }
 function impPreencherPreview(d){
     _impPedidos=d.pedidos||[];
-    document.getElementById('imp-aviso-pdf').classList.add('hidden');
+    document.getElementById('imp-aviso-pdf').classList.toggle('hidden',!_impIsPdf);
     document.getElementById('imp-f-numero').value=d.numero_mapa||'';
     document.getElementById('imp-f-data').value=d.data_mapa||new Date().toISOString().slice(0,10);
     document.getElementById('imp-f-peso').value=d.peso_kg!=null?d.peso_kg:'';
@@ -1125,33 +1152,5 @@ function impConfirmar(){
     document.getElementById('imp-form-submit').submit();
 }
 </script>
-
-<?php if ($modal_detalhes_data): ?>
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-    const data = <?= json_encode($modal_detalhes_data) ?>;
-    abrirDetalhe({
-        id: data.id,
-        numero_mapa: data.numero_mapa,
-        data_entrega: data.data_entrega,
-        rota: data.rota_nome || '—',
-        motorista: data.motorista_nome || '—',
-        placa: data.motorista_placa || '—',
-        peso: data.peso_total_kg ? `${data.peso_total_kg} kg${data.peso_pct ? ` (${data.peso_pct}%)` : ''}` : null,
-        valor: data.valor_total ? `R$ ${parseFloat(data.valor_total).toLocaleString('pt-BR', {minimumFractionDigits: 2})}` : null,
-        frete: data.pct_frete ? `${data.pct_frete}%` : null,
-        obs: data.observacoes,
-        criador: data.criador_nome,
-        qtd_pedidos: data.qtd_pedidos,
-        qtd_div: data.qtd_div_pedidos,
-        otif: data.otif_pct,
-        is_edit: <?= $is_edit ? 'true' : 'false' ?>,
-        range: '<?= $range ?>',
-        data_ini: '<?= $data_ini ?>',
-        data_fim: '<?= $data_fim ?>'
-    });
-});
-</script>
-<?php endif; ?>
 
 <?php include 'includes/footer.php'; ?>
