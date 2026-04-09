@@ -1161,15 +1161,41 @@ function impPreencherPreview(d){
     document.getElementById('imp-f-peso').value=d.peso_kg!=null?d.peso_kg:'';
     document.getElementById('imp-f-valor').value=d.valor_total!=null?d.valor_total:'';
     document.getElementById('imp-rota-hint').textContent=d.rota_nome?`· "${d.rota_nome}"` :'';
-    const rs=document.getElementById('imp-f-rota'); rs.value='';
-    if(d.rota_cod)rs.querySelectorAll('option[data-cod]').forEach(o=>{if(o.getAttribute('data-cod')===d.rota_cod)rs.value=o.value;});
-    if(!rs.value&&d.rota_nome){const np=d.rota_nome.toUpperCase();rs.querySelectorAll('option[data-nome]').forEach(o=>{if(!rs.value&&(o.getAttribute('data-nome').includes(np)||np.includes(o.getAttribute('data-nome'))))rs.value=o.value;});}
-    document.getElementById('imp-motor-hint').textContent=d.motorista_nome?`· "${d.motorista_nome}"` :'';
-    const ms=document.getElementById('imp-f-motorista'),mm=document.getElementById('imp-motor-match');
-    ms.value=''; let matched=false;
-    if(d.motorista_nome){const np=d.motorista_nome.toUpperCase().trim();ms.querySelectorAll('option[data-nome]').forEach(o=>{const nb=o.getAttribute('data-nome').trim();if(!matched&&(nb===np||np.includes(nb)||nb.includes(np))){ms.value=o.value;mm.textContent=`✅ Match: ${o.textContent.trim()}`;mm.className='text-xs mt-1 text-emerald-400';mm.classList.remove('hidden');matched=true;}});}
-    if(!matched&&d.motorista_nome){mm.textContent=`⚠️ "${d.motorista_nome}" não encontrado — selecione manualmente.`;mm.className='text-xs mt-1 text-yellow-400';mm.classList.remove('hidden');}
-    else if(!d.motorista_nome)mm.classList.add('hidden');
+
+    const rs=document.getElementById('imp-f-rota');
+    rs.value='';
+    let rotaEncontrada=false;
+
+    // 1. Tentar by código (ex: "2005")
+    if(d.rota_cod){
+        rs.querySelectorAll('option[data-cod]').forEach(o=>{
+            if(!rotaEncontrada&&o.getAttribute('data-cod')===d.rota_cod){
+                rs.value=o.value;
+                rotaEncontrada=true;
+            }
+        });
+    }
+
+    // 2. Tentar by nome (contém substring)
+    if(!rotaEncontrada&&d.rota_nome){
+        const np=d.rota_nome.toUpperCase();
+        rs.querySelectorAll('option[data-nome]').forEach(o=>{
+            if(!rotaEncontrada){
+                const on=o.getAttribute('data-nome')||'';
+                if(on.includes(np)||np.includes(on)){
+                    rs.value=o.value;
+                    rotaEncontrada=true;
+                }
+            }
+        });
+    }
+
+    // 3. Avisar se não encontrou
+    if(!rotaEncontrada&&d.rota_nome){
+        const hint=document.getElementById('imp-rota-hint');
+        hint.innerHTML=`<span class="text-yellow-400">⚠️ Rota "${d.rota_nome}" não encontrada - selecione manualmente</span>`;
+    }
+
     document.getElementById('imp-ped-count').textContent=`(${_impPedidos.length} pedidos)`;
     const pd=document.getElementById('imp-ped-preview');
     pd.innerHTML=_impPedidos.length?_impPedidos.map(p=>{
@@ -1177,11 +1203,15 @@ function impPreencherPreview(d){
         const cs=p.cliente?`<span class="text-gray-400 truncate max-w-[200px]" title="${p.cliente}">${p.cliente}</span>`:'<span class="flex-1"></span>';
         return `<div class="flex items-center gap-3 px-3 py-1.5"><span class="font-mono font-bold text-white w-20 flex-shrink-0">${p.num}</span>${cs}<span class="ml-auto flex-shrink-0">${vs}</span></div>`;
     }).join(''):'<p class="text-gray-600 p-3 italic">Nenhum pedido encontrado.</p>';
+
     const uniq=[],sc=new Set();
     _impPedidos.forEach(p=>{if(p.cod_cli&&!sc.has(p.cod_cli)){sc.add(p.cod_cli);uniq.push(p);}});
     const cd=document.getElementById('imp-cli-preview'),cw=document.getElementById('imp-cli-wrap');
     if(uniq.length){cd.innerHTML=uniq.map(p=>`<div class="flex gap-2"><span class="text-gray-600 font-mono w-14 flex-shrink-0">${p.cod_cli}</span><span>${p.cliente||'—'}</span></div>`).join('');cw.classList.remove('hidden');}
     else cw.classList.add('hidden');
+
+    // Debug: log rota encontrado
+    console.log('Rota CSV:', d.rota_nome, 'Código:', d.rota_cod, 'Selecionado:', rs.value, 'Encontrada:', rotaEncontrada);
 }
 function impConfirmar(){
     const num=document.getElementById('imp-f-numero').value.trim(),dt=document.getElementById('imp-f-data').value;
