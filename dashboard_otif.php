@@ -825,7 +825,7 @@ $pct_em_risco = round($vdiv / $vtot * 100, 1);
     <?php if(empty($por_motor)): ?>
     <p class="text-gray-600 text-sm text-center py-4">Nenhum dado disponível.</p>
     <?php else: ?>
-    <div class="grid grid-cols-1 gap-4">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <?php foreach($por_motor as $mt):
             $mc  = (float)$mt['pct']>=$otif_meta?'text-emerald-400':((float)$mt['pct']>=$otif_alerta?'text-yellow-400':'text-red-400');
             $mc_cor = (float)$mt['pct']>=$otif_meta?'border-emerald-700/40 bg-emerald-950/20':((float)$mt['pct']>=$otif_alerta?'border-yellow-700/40 bg-yellow-950/20':'border-red-700/40 bg-red-950/20');
@@ -835,52 +835,52 @@ $pct_em_risco = round($vdiv / $vtot * 100, 1);
             $ok_ent = (int)$mt['entregas'] - (int)$mt['diverg'];
             $taxa_div = $mt['entregas'] > 0 ? round(((int)$mt['diverg']/(int)$mt['entregas'])*100, 1) : 0;
         ?>
-        <div class="border rounded-xl p-4 <?=$mc_cor?>">
+        <div class="border rounded-lg p-3 <?=$mc_cor?>">
             <!-- Header com Nome e Placa -->
-            <div class="flex justify-between items-start mb-4">
+            <div class="flex justify-between items-start mb-2">
                 <div class="flex-1 min-w-0">
-                    <p class="font-black text-gray-100 text-lg"><?=htmlspecialchars(mb_substr($mt['motorista'],0,20))?></p>
-                    <p class="text-sm text-gray-500 font-mono"><?=htmlspecialchars($mt['placa'])?></p>
+                    <p class="font-bold text-gray-100 text-sm"><?=htmlspecialchars(mb_substr($mt['motorista'],0,18))?></p>
+                    <p class="text-xs text-gray-500 font-mono"><?=htmlspecialchars($mt['placa'])?></p>
                 </div>
-                <div class="text-right">
-                    <p class="text-xs text-gray-500 mb-0.5">OTIF</p>
-                    <p class="text-3xl font-black <?=$mc?>"><?=$mt['pct']?>%</p>
+                <div class="text-right flex-shrink-0">
+                    <p class="text-xs text-gray-500 mb-0">OTIF</p>
+                    <p class="text-2xl font-black <?=$mc?>"><?=$mt['pct']?>%</p>
                 </div>
             </div>
 
             <!-- Grid de Métricas -->
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4 pb-4 border-b border-gray-700/40">
+            <div class="grid grid-cols-4 gap-2 mb-3 pb-2 border-b border-gray-700/40">
                 <div class="text-center">
-                    <p class="text-xs text-gray-500 mb-1">Mapas</p>
-                    <p class="text-xl font-black text-blue-300"><?=$mt['mapas']?></p>
+                    <p class="text-[10px] text-gray-500">Mapas</p>
+                    <p class="text-sm font-black text-blue-300"><?=$mt['mapas']?></p>
                 </div>
                 <div class="text-center">
-                    <p class="text-xs text-gray-500 mb-1">Entregas OK</p>
-                    <p class="text-xl font-black text-emerald-400"><?=$ok_ent?></p>
+                    <p class="text-[10px] text-gray-500">OK</p>
+                    <p class="text-sm font-black text-emerald-400"><?=$ok_ent?></p>
                 </div>
                 <div class="text-center">
-                    <p class="text-xs text-gray-500 mb-1">Divergências</p>
-                    <p class="text-xl font-black text-red-400"><?=$mt['diverg']?></p>
+                    <p class="text-[10px] text-gray-500">Div.</p>
+                    <p class="text-sm font-black text-red-400"><?=$mt['diverg']?></p>
                 </div>
                 <div class="text-center">
-                    <p class="text-xs text-gray-500 mb-1">Taxa Div.</p>
-                    <p class="text-xl font-black <?=$taxa_div>5?'text-red-400':($taxa_div>2?'text-yellow-400':'text-emerald-400')?>"><?=$taxa_div?>%</p>
+                    <p class="text-[10px] text-gray-500">Taxa</p>
+                    <p class="text-sm font-black <?=$taxa_div>5?'text-red-400':($taxa_div>2?'text-yellow-400':'text-emerald-400')?>"><?=$taxa_div?>%</p>
                 </div>
             </div>
 
             <!-- Valor e Frete -->
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <div class="bg-gray-800/50 rounded-lg p-3 border border-gray-700/30">
-                    <p class="text-xs text-gray-500 mb-1">Valor Total</p>
-                    <p class="font-black text-gray-200">R$ <?=number_format($mt['total_valor'],0,',','.')?></p>
+            <div class="grid grid-cols-3 gap-2 text-xs">
+                <div class="bg-gray-800/50 rounded p-2 border border-gray-700/30">
+                    <p class="text-gray-600 mb-0.5">Valor</p>
+                    <p class="font-black text-gray-200">R$ <?=number_format($mt['total_valor']/1000,0,',','.')?>k</p>
                 </div>
-                <div class="bg-gray-800/50 rounded-lg p-3 border border-gray-700/30">
-                    <p class="text-xs text-gray-500 mb-1">Frete Total</p>
-                    <p class="font-black text-orange-300">R$ <?=number_format($mt['total_frete'],0,',','.')?></p>
+                <div class="bg-gray-800/50 rounded p-2 border border-gray-700/30">
+                    <p class="text-gray-600 mb-0.5">Frete</p>
+                    <p class="font-black text-orange-300">R$ <?=number_format($mt['total_frete']/1000,0,',','.')?>k</p>
                 </div>
-                <div class="<?=$pf_bg?> rounded-lg p-3 border">
-                    <p class="text-xs text-gray-500 mb-1">% Frete Médio</p>
-                    <p class="font-black <?=$pfc?> text-lg"><?=$pf_m!==null?$pf_m.'%':'—'?></p>
+                <div class="<?=$pf_bg?> rounded p-2 border">
+                    <p class="text-gray-600 mb-0.5">% Frete</p>
+                    <p class="font-black <?=$pfc?>"><?=$pf_m!==null?$pf_m.'%':'—'?></p>
                 </div>
             </div>
         </div>
