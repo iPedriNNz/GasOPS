@@ -1110,12 +1110,12 @@ async function impParsearCSV(file){
         }
         if(!nomeCli)continue;
 
-        // Procurar valor (formato: N.NNN,NN ou N,NN)
+        // Procurar valor (formato: N.NNN,NN ou N,NN - com ou sem separador de milhares)
         let valor=null;
         for(const cell of row){
             const v=(cell||'').replace(/"/g,'').trim();
-            // Padrão de valor: começa com dígito, tem vírgula e 2 casas decimais
-            if(v.match(/^\d+[.,]\d{2}$/)&&v!=='0,00'){
+            // Padrão de valor: pode ter separador de milhares (ponto) e termina com vírgula.NN
+            if(v.match(/^\d{1,3}(?:\.\d{3})*,\d{2}$/)&&v!=='0,00'){
                 valor=pBR(v);
                 if(valor!==null)break;
             }
