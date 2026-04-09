@@ -419,7 +419,7 @@ function atualizarRota() {
 
     rotaCount.textContent = `(${selecionados.length} parada${selecionados.length !== 1 ? 's' : ''})`;
     document.getElementById('rota-resumo-freq').textContent = nFreq > 0 ? `${nFreq} frequente${nFreq > 1 ? 's' : ''}` : '';
-    document.getElementById('rota-resumo-novo').textContent = nNovo > 0 ? `${nNovo} provável${nNovo > 1 ? 'is' : ''}` : '';
+    document.getElementById('rota-resumo-novo').textContent = nNovo > 0 ? `${nNovo} provável${nNovo > 1 ? 'es' : ''}` : '';
 }
 
 // ── Copiar rota ───────────────────────────────────────────────
