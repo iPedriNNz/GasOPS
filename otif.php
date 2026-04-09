@@ -1048,6 +1048,7 @@ async function impParsearCSV(file){
     const text=await file.text();
     function pL(line){const r=[];let c='',q=false;for(const ch of line){if(ch==='"'){q=!q;}else if(ch===','&&!q){r.push(c.trim());c='';}else c+=ch;}r.push(c.trim());return r;}
     function pBR(s){if(!s)return null;s=s.replace(/"/g,'').trim();if(!s||s==='0,00')return null;const n=parseFloat(s.replace(/\./g,'').replace(',','.'));return isNaN(n)?null:n;}
+
     const rows=text.split(/\r?\n/).map(pL);
     const nroRaw=(rows[0][3]||'').replace(/"/g,'').trim();
     const dataRaw=(rows[0][6]||'').replace(/"/g,'').trim();
@@ -1057,27 +1058,64 @@ async function impParsearCSV(file){
     const rotaNome=(rows[1][1]||'').replace(/"/g,'').trim();
     const motoristaNome=(rows[4][1]||'').replace(/"/g,'').trim();
     const rcm=rotaNome.match(/^(\d+)/); const rotaCod=rcm?rcm[1]:null;
+
     let pesoKg=null,valorTotal=null;
     for(const row of rows){
         if((row[0]||'').startsWith('Peso bruto'))pesoKg=pBR(row[1]);
         if((row[4]||'').replace(/"/g,'').trim()==='Total:')valorTotal=pBR(row[6]);
     }
+
+    // ── Encontrar índices das colunas no header ──────────────────
+    let headerRowIdx=-1, colCliente=-1, colPedido=-1, colValor=-1;
+    for(let i=0;i<rows.length;i++){
+        const row=rows[i];
+        const rowUpper=(row.join('|')).toUpperCase();
+        if(rowUpper.includes('CLIENTE')&&rowUpper.includes('PEDIDO')&&rowUpper.includes('VALOR')){
+            headerRowIdx=i;
+            // Encontrar índices por busca de padrão
+            for(let j=0;j<row.length;j++){
+                const cell=(row[j]||'').toUpperCase();
+                if(cell.includes('CLIENTE')&&colCliente<0)colCliente=j;
+                if(cell.includes('PEDIDO')&&colPedido<0)colPedido=j;
+                if(cell.includes('VALOR')&&colValor<0)colValor=j;
+            }
+            break;
+        }
+    }
+
+    // Fallback para estrutura conhecida
+    if(headerRowIdx<0){headerRowIdx=10;colCliente=0;colPedido=2;colValor=8;}
+
     const pedidos=[]; const sp=new Set();
-    for(let i=11;i<rows.length;i++){
-        const row=rows[i]; if(!row||row.length<3)continue;
-        const pr=(row[2]||'').replace(/"/g,'').trim();
-        const m=pr.match(/^(\d{6,7})\/(\d{3,})$/); if(!m)continue;
-        const np=m[1]; if(sp.has(np))continue; sp.add(np);
-        const cr=(row[0]||'').replace(/"/g,'').trim();
-        const v9=(row[9]||'').replace(/"/g,'').trim();
-        const v8=(row[8]||'').replace(/"/g,'').trim();
-        const vr=(v8==='0,00'&&v9&&v9.match(/^\d/))?v9:v8;
-        const valor=pBR(vr);
+    // Processa apenas linhas de dados (depois do header)
+    for(let i=headerRowIdx+1;i<rows.length;i++){
+        const row=rows[i];
+        if(!row||row.length<3)continue;
+        const pr=(row[colPedido]||'').replace(/"/g,'').trim();
+        const m=pr.match(/^(\d{6,7})\/(\d{3,})$/);
+        if(!m)continue;
+
+        const np=m[1];
+        if(sp.has(np))continue;
+        sp.add(np);
+
+        const cr=(row[colCliente]||'').replace(/"/g,'').trim();
+        if(!cr)continue; // Pular linhas sem cliente
+
+        // Encontrar valor na coluna de valor (pode ter "0,00" antes)
+        let valor=null;
+        if(colValor>=0&&colValor<row.length){
+            const vr=(row[colValor]||'').replace(/"/g,'').trim();
+            valor=pBR(vr);
+        }
+
         let codCli=null,nomeCli=null;
         const cm=cr.match(/^(\d{5,6})\s*-\s*(.+)$/);
         if(cm){codCli=cm[1];nomeCli=cm[2].trim().replace(/\s*\*?\s*$/,'').trim();}
+
         pedidos.push({num:np,valor,cliente:nomeCli,cod_cli:codCli});
     }
+
     return {numero_mapa:nroMapa,data_mapa:dataMapa,rota_nome:rotaNome,rota_cod:rotaCod,motorista_nome:motoristaNome,peso_kg:pesoKg,valor_total:valorTotal,pedidos};
 }
 async function impParsearPDF(file){
