@@ -323,9 +323,9 @@ include 'includes/header.php';
                 <button type="submit" class="bg-orange-600 hover:bg-orange-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition"><i class="fas fa-filter mr-1"></i>Filtrar</button>
             </form>
 
-            <a href="/exportar_otif.php?formato=pdf&ini=<?=$di?>&fim=<?=$df?>" target="_blank"
+            <a href="/exportar_otif.php?formato=pdf&ini=<?=$di?>&fim=<?=$df?>&tipo=dashboard" target="_blank"
                class="bg-red-700 hover:bg-red-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1">
-                <i class="fas fa-file-pdf"></i> PDF
+                <i class="fas fa-file-pdf"></i> Exportar
             </a>
         </div>
     </div>
@@ -722,7 +722,7 @@ $pct_em_risco = round($vdiv / $vtot * 100, 1);
     <?php if(empty($ticket_rota)): ?>
     <p class="text-gray-600 text-sm text-center py-8">Dados insuficientes — nenhum pedido com valor registrado no período.</p>
     <?php else: ?>
-    <div style="position:relative;height:220px"><canvas id="chartTicket"></canvas></div>
+    <div style="position:relative;height:240px"><canvas id="chartTicket"></canvas></div>
     <?php endif; ?>
 </div>
 
@@ -1026,6 +1026,20 @@ new Chart(document.getElementById('chartEvol'), {
                 type: 'line', borderColor: '#f97316', borderWidth: 2,
                 pointRadius: 4, tension: 0.3, fill: false, spanGaps: true,
                 yAxisID: 'yFrete', order: 1,
+            },
+            {
+                label: 'Meta <?=$otif_meta?>%',
+                data: <?=$meta_line?>,
+                type: 'line', borderColor: 'rgba(52,211,153,.4)',
+                borderWidth: 1.5, borderDash: [6,4], pointRadius: 0,
+                fill: false, yAxisID: 'yPct',
+            },
+            {
+                label: 'Crítico <?=$otif_critico?>%',
+                data: <?=$alerta_line?>,
+                type: 'line', borderColor: 'rgba(239,68,68,.3)',
+                borderWidth: 1.5, borderDash: [3,3], pointRadius: 0,
+                fill: false, yAxisID: 'yPct',
             },
         ]
     },

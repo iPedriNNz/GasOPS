@@ -159,10 +159,10 @@ $dev_label  = $role === 'vendedor' ? 'Minhas Devoluções'  : 'Devoluções';
 
         /* ── TOPNAV COM GLASSMORPHISM ──────────────────────────── */
         .topnav {
-            background: rgba(30, 41, 59, 0.7);
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.85) 0%, rgba(24, 32, 49, 0.85) 100%);
             backdrop-filter: blur(12px) saturate(200%);
-            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.3);
+            border-bottom: 1px solid rgba(249, 115, 22, 0.2);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 0 40px rgba(249, 115, 22, 0.05);
         }
 
         /* ── NAV ITEMS COM ANIMAÇÕES ───────────────────────────── */
