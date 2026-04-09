@@ -1091,27 +1091,35 @@ async function impParsearCSV(file){
     for(let i=headerRowIdx+1;i<rows.length;i++){
         const row=rows[i];
         if(!row||row.length<3)continue;
-        const pr=(row[colPedido]||'').replace(/"/g,'').trim();
-        const m=pr.match(/^(\d{6,7})\/(\d{3,})$/);
-        if(!m)continue;
 
-        const np=m[1];
-        if(sp.has(np))continue;
+        // Procurar pedido (formato: NNNNNN/NNN)
+        let np=null;
+        for(const cell of row){
+            const m=(cell||'').replace(/"/g,'').trim().match(/^(\d{6,7})\/(\d{3,})$/);
+            if(m){np=m[1];break;}
+        }
+        if(!np||sp.has(np))continue;
         sp.add(np);
 
-        const cr=(row[colCliente]||'').replace(/"/g,'').trim();
-        if(!cr)continue; // Pular linhas sem cliente
-
-        // Encontrar valor na coluna de valor (pode ter "0,00" antes)
-        let valor=null;
-        if(colValor>=0&&colValor<row.length){
-            const vr=(row[colValor]||'').replace(/"/g,'').trim();
-            valor=pBR(vr);
+        // Procurar cliente (formato: NNNNN - NOME)
+        let nomeCli=null,codCli=null;
+        for(const cell of row){
+            const cr=(cell||'').replace(/"/g,'').trim();
+            const cm=cr.match(/^(\d{5,6})\s*-\s*(.+)$/);
+            if(cm){codCli=cm[1];nomeCli=cm[2].trim().replace(/\s*\*?\s*$/,'').trim();break;}
         }
+        if(!nomeCli)continue;
 
-        let codCli=null,nomeCli=null;
-        const cm=cr.match(/^(\d{5,6})\s*-\s*(.+)$/);
-        if(cm){codCli=cm[1];nomeCli=cm[2].trim().replace(/\s*\*?\s*$/,'').trim();}
+        // Procurar valor (formato: N.NNN,NN ou N,NN)
+        let valor=null;
+        for(const cell of row){
+            const v=(cell||'').replace(/"/g,'').trim();
+            // Padrão de valor: começa com dígito, tem vírgula e 2 casas decimais
+            if(v.match(/^\d+[.,]\d{2}$/)&&v!=='0,00'){
+                valor=pBR(v);
+                if(valor!==null)break;
+            }
+        }
 
         pedidos.push({num:np,valor,cliente:nomeCli,cod_cli:codCli});
     }
