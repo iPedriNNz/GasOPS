@@ -44,9 +44,9 @@ $agenda_pages = ['meus_agendamentos.php','todos_pedidos.php','cadastro_pedido.ph
 $canc_pages   = ['cancelamentos.php','cadastro_cancelamento.php','detalhes_cancelamento.php'];
 $dev_pages    = ['devolucoes.php','folha_devolucao.php','detalhes_devolucao.php'];
 $otif_pages   = ['otif.php','cadastro_otif.php'];
+$rota_pages   = ['roteirizacao.php'];
 $corte_pages  = ['pedidos_corte.php','cadastro_pedido_corte.php','detalhes_pedido_corte.php'];
 $relatorio_pages = ['relatorio_expedicao_diario.php'];
-$ajuda_pages     = ['ajuda.php'];
 // dashboard pages registered above in $dash_pages
 $admin_pages  = ['index.php','auditoria.php','configuracoes.php','usuarios.php','rotas.php',
                  'motivos_cancelamento.php','editar_usuario.php','motivos_otif.php'];
@@ -56,9 +56,9 @@ $agenda_active = in_array($cp, $agenda_pages);
 $canc_active   = in_array($cp, $canc_pages);
 $dev_active    = in_array($cp, $dev_pages);
 $otif_active   = in_array($cp, $otif_pages);
+$rota_active   = in_array($cp, $rota_pages);
 $corte_active  = in_array($cp, $corte_pages);
 $relatorio_active = in_array($cp, $relatorio_pages);
-$ajuda_active     = in_array($cp, $ajuda_pages);
 $admin_active  = in_array($cp, $admin_pages) || str_contains($_SERVER['PHP_SELF'] ?? '', '/admin/');
 
 $canc_label = $role === 'vendedor' ? 'Meus Cancelamentos' : 'Cancelamentos';
@@ -469,6 +469,13 @@ try {
                 <i class="fas fa-chart-line ic-otif"></i><span>OTIF</span>
             </a>
 
+            <?php if (in_array($role, ['admin','expedicao'])): ?>
+            <div class="nav-sep"></div>
+            <a href="/roteirizacao.php" class="nav-item <?= basename($_SERVER['PHP_SELF'])==='roteirizacao.php'?'active':'' ?>">
+                <i class="fas fa-route" style="color:#34d399"></i><span>Roteirização</span>
+            </a>
+            <?php endif; ?>
+
             <div class="nav-sep"></div>
             <a href="/relatorio_expedicao_diario.php" class="nav-item <?= $relatorio_active?'active':'' ?>">
                 <i class="fas fa-file-pdf ic-relatorio"></i><span>Expedição</span>
@@ -588,13 +595,6 @@ try {
 
             <div class="nav-sep" style="height:26px;"></div>
 
-            <!-- Ajuda -->
-            <a href="/ajuda.php" class="nav-item <?= $ajuda_active?'active':'' ?>" style="padding:7px 10px;" title="Central de Ajuda">
-                <i class="fas fa-circle-question" style="font-size:15px;color:<?= $ajuda_active?'#fb923c':'#94a3b8' ?>;"></i>
-            </a>
-
-            <div class="nav-sep" style="height:26px;"></div>
-
             <!-- Usuário -->
             <div class="relative" x-data="{ open:false }">
                 <button @click="open=!open"
@@ -689,6 +689,11 @@ try {
         <a href="/otif.php" class="nav-item <?= $otif_active?'active':'' ?>">
             <i class="fas fa-chart-line ic-otif"></i>OTIF
         </a>
+        <?php if (in_array($role, ['admin','expedicao'])): ?>
+        <a href="/roteirizacao.php" class="nav-item <?= basename($_SERVER['PHP_SELF'])==='roteirizacao.php'?'active':'' ?>">
+            <i class="fas fa-route" style="color:#34d399"></i>Roteirização
+        </a>
+        <?php endif; ?>
         <a href="/relatorio_expedicao_diario.php" class="nav-item <?= $relatorio_active?'active':'' ?>">
             <i class="fas fa-file-pdf ic-relatorio"></i>Expedição
         </a>
@@ -709,9 +714,6 @@ try {
                 <?= $notif_count ?>
             </span>
             <?php endif; ?>
-        </a>
-        <a href="/ajuda.php" class="nav-item">
-            <i class="fas fa-circle-question" style="color:#94a3b8;"></i>Ajuda
         </a>
         <a href="/perfil.php" class="nav-item">
             <i class="fas fa-user" style="color:#64748b;"></i>Perfil

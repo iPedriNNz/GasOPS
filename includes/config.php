@@ -22,10 +22,10 @@ if (isset($_SESSION['user_id'])) {
 }
 
 // ─── Banco de Dados ───────────────────────────────────────────
-define('DB_HOST', 'sql210.infinityfree.com');
-define('DB_NAME', 'if0_41594179_test');
-define('DB_USER', 'if0_41594179');
-define('DB_PASS', 'BigTQJArHa');
+define('DB_HOST', 'sql302.infinityfree.com');
+define('DB_NAME', 'if0_41328780_pedidos');
+define('DB_USER', 'if0_41328780');
+define('DB_PASS', 'JDByj8rO6qKQhKF');
 
 // ─── SMTP (MailerSend) ────────────────────────────────────────
 define('SMTP_HOST', 'smtp.mailersend.net');
