@@ -166,6 +166,11 @@ include 'includes/header.php';
                 OTIF
             </button>
 
+            <button class="help-tab-btn" onclick="helpTab('roteirizacao', this)">
+                <span class="icon bg-teal-900/40 text-teal-400"><i class="fas fa-route"></i></span>
+                Roteirização
+            </button>
+
             <button class="help-tab-btn" onclick="helpTab('relatorio', this)">
                 <span class="icon bg-red-900/40 text-red-400"><i class="fas fa-file-pdf"></i></span>
                 Relatório Expedição
@@ -243,6 +248,7 @@ include 'includes/header.php';
                         ];
                         if (in_array($role, ['admin','expedicao','gestor'])) {
                             $modulos[] = ['/otif.php','fa-chart-line','text-emerald-400','OTIF'];
+                            $modulos[] = ['/roteirizacao.php','fa-route','text-teal-400','Roteirização'];
                             $modulos[] = ['/relatorio_expedicao_diario.php','fa-file-pdf','text-red-400','Expedição'];
                         }
                         if (in_array($role, ['admin','gestor'])) {
@@ -492,6 +498,57 @@ include 'includes/header.php';
         </div>
         <?php endif; ?>
 
+        <!-- ── ROTEIRIZAÇÃO (expedicao, admin, gestor) ────── -->
+        <?php if (in_array($role, ['admin','expedicao','gestor'])): ?>
+        <div id="help-roteirizacao" class="help-section">
+            <div class="help-card">
+                <h3><i class="fas fa-route text-teal-400"></i> Roteirização Inteligente
+                    <a href="/roteirizacao.php" class="help-link ml-2"><i class="fas fa-arrow-right"></i> Abrir</a>
+                </h3>
+                <p class="text-sm text-gray-400 leading-relaxed mb-3">
+                    Sistema inteligente que otimiza a sequência de entrega de pedidos em cada rota, aprendendo padrões de frequência de clientes ao longo do tempo.
+                    A roteirização usa um algoritmo tournament-style para determinar a melhor ordem de visitas.
+                </p>
+
+                <h4>Como funciona</h4>
+                <div class="help-step"><span class="step-num">1</span><div class="text-sm text-gray-300">Cada vez que um mapa OTIF é importado e finalizado, o sistema registra a sequência de clientes.</div></div>
+                <div class="help-step"><span class="step-num">2</span><div class="text-sm text-gray-300">O algoritmo calcula precedências: <strong>quantas vezes cliente A apareceu imediatamente antes/depois de cliente B</strong>.</div></div>
+                <div class="help-step"><span class="step-num">3</span><div class="text-sm text-gray-300">Ao planejar uma nova rota, o sistema sugere sequências que maximizam a frequência de pares conhecidos.</div></div>
+                <div class="help-step"><span class="step-num">4</span><div class="text-sm text-gray-300">Quanto mais mapas são importados, melhor fica o aprendizado de sequências eficientes.</div></div>
+
+                <h4>Visualizar rotas otimizadas</h4>
+                <div class="help-step"><span class="step-num">1</span><div class="text-sm text-gray-300">Abra <strong>Roteirização</strong> e selecione uma <strong>rota</strong> e <strong>data</strong>.</div></div>
+                <div class="help-step"><span class="step-num">2</span><div class="text-sm text-gray-300">O sistema mostra a sequência sugerida com base no aprendizado histórico de entradas anteriores.</div></div>
+                <div class="help-step"><span class="step-num">3</span><div class="text-sm text-gray-300">Você pode ajustar manualmente se necessário (rua com manutenção, cliente com horário específico, etc).</div></div>
+                <div class="help-step"><span class="step-num">4</span><div class="text-sm text-gray-300">Use a sequência sugerida ao planejar o carregamento e saída do caminhão.</div></div>
+
+                <div class="help-tip"><i class="fas fa-lightbulb mt-0.5 flex-shrink-0"></i>
+                    <span>A roteirização é <strong>independente do OTIF</strong> — não afeta a métrica de entrega, apenas sugere a melhor sequência.</span>
+                </div>
+
+                <h4>Métricas de Precedência</h4>
+                <div class="space-y-2 text-sm">
+                    <div class="flex items-start gap-2 py-2 border-b border-gray-700/50">
+                        <i class="fas fa-arrow-right text-emerald-400 mt-0.5 w-4 flex-shrink-0"></i>
+                        <div><strong class="text-gray-200">Aparições Diretas</strong> — quantas vezes cliente B apareceu logo após cliente A</div>
+                    </div>
+                    <div class="flex items-start gap-2 py-2 border-b border-gray-700/50">
+                        <i class="fas fa-arrow-left text-sky-400 mt-0.5 w-4 flex-shrink-0"></i>
+                        <div><strong class="text-gray-200">Aparições Anteriores</strong> — quantas vezes cliente B apareceu logo antes de cliente A</div>
+                    </div>
+                    <div class="flex items-start gap-2 py-2">
+                        <i class="fas fa-chart-pie text-purple-400 mt-0.5 w-4 flex-shrink-0"></i>
+                        <div><strong class="text-gray-200">Taxa de Precedência</strong> — percentual de vezes que um par apareceu consecutivamente vs o total de oportunidades</div>
+                    </div>
+                </div>
+
+                <div class="help-warn"><i class="fas fa-triangle-exclamation mt-0.5 flex-shrink-0"></i>
+                    <span>Roteirização com <strong>menos de 10 históricos</strong> pode não ter dados suficientes — a sugestão melhora conforme mais mapas são processados.</span>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
+
         <!-- ── RELATÓRIO EXPEDIÇÃO ────────────────────────── -->
         <?php if (in_array($role, ['admin','expedicao','gestor'])): ?>
         <div id="help-relatorio" class="help-section">
@@ -654,6 +711,7 @@ include 'includes/header.php';
                     <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span><strong>Importe os mapas via CSV</strong> — mais rápido e traz cliente + valor por pedido automaticamente.</span></div>
                     <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span><strong>Registre divergências no mesmo dia</strong> ou no dia seguinte, antes das 10h.</span></div>
                     <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span><strong>Confira o motorista</strong> no preview de importação — o match é automático mas pode falhar se o nome estiver diferente.</span></div>
+                    <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span><strong>Use a Roteirização</strong> para planejar a sequência de paradas — ela aprende padrões eficientes ao longo do tempo.</span></div>
                     <div class="help-warn"><i class="fas fa-triangle-exclamation mt-0.5 flex-shrink-0"></i><span>Mapas sem divergências finalizados automaticamente às D+1 — se houver divergência, registre antes da finalização automática.</span></div>
                     <div class="help-tip"><i class="fas fa-lightbulb mt-0.5 flex-shrink-0"></i><span>Use o <strong>Relatório de Expedição</strong> no início do dia para ver o que saiu ontem e o que sai hoje.</span></div>
                 </div>

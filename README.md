@@ -10,6 +10,7 @@
 - **Devoluções**: Controle completo do processo de devolução de mercadorias
 - **Cancelamentos**: Registro e justificativa de cancelamentos
 - **OTIF (On-Time In-Full)**: Monitoramento de métrica crucial de logística
+- **Roteirização Inteligente**: Sistema de otimização de rotas baseado em precedência de clientes — aprende padrões de frequência para melhorar sequências de entrega
 - **Dashboards**: Visualizações em tempo real com métricas de KPI
 - **Auditoria**: Log completo de todas as ações do sistema
 - **Gestão de Usuários**: Controle de acesso por função (vendedor, gestor, admin)
@@ -126,6 +127,7 @@
 - `dashboard_devolucoes.php` - Controle de devoluções
 - `relatorio_expedicao_diario.php` - Relatório diário detalhado
 - `exportar_otif.php` - Exportação de relatórios OTIF em PDF
+- `roteirizacao.php` - Sistema inteligente de roteirização baseado em precedência
 
 ### 👥 Gestão Administrativa
 - `admin/usuarios.php` - CRUD de usuários
@@ -300,33 +302,24 @@ Proibida reprodução, distribuição ou uso comercial sem autorização.
 ---
 
 **Última atualização**: Abril 2026
-**Versão**: 1.3.0 (Security Enhancements & Bug Fixes)
-**Versioning**: Git Tags - `v1.0.0`, `v1.0.1`, `v1.1.0`, `v1.2.0`, `v1.3.0`
+**Versão**: 1.4.0 (Roteirização Inteligente + Dual Environment)
+**Versioning**: Git Tags - `v1.0.0`, `v1.0.1`, `v1.1.0`, `v1.2.0`, `v1.3.0`, `v1.4.0`
 
-## 🆕 Últimas Atualizações (v1.3.0)
+## 🆕 Últimas Atualizações (v1.4.0)
 
 ### ✨ Novas Funcionalidades
-- **Sistema de Busca Global**: Busca integrada no header com resultados categorizados
-- **Modal Automático OTIF**: Abrir detalhes de mapa diretamente da busca
-- **Dashboard OTIF Aprimorado**: Gráficos de "Ticket Médio por Rota" mostrando todas as rotas
-- **Aba Divergências Inteligente**: Carregamento automático de dados ao navegar
-- **Pesquisa "Ver Tudo"**: Busca abrangente sem restrições de data
+- **Roteirização Inteligente**: Sistema tournament-style que aprende padrões de frequência de clientes na sequência de entregas — otimiza rotas de forma independente do OTIF
+- **Dual Environment Setup**: Separação clara entre desenvolvimento (test server) e produção — cada um com sua própria database e configuração
+- **CSV Parsing Dinâmico**: Sistema robusto que detecta estrutura de CSV automaticamente, sem depender de índices fixos
+- **Validação de Formato de Valor**: Suporte a formatação brasileira com separadores de milhares (ponto) e decimais (vírgula)
 
 ### 🐛 Correções Críticas
-- **Erro 500 no botão "Ver Tudo"**: Corrigido problema de queries SQL inválidas
-- **Modal não abria da busca**: Implementado parâmetro `modal_detalhes` na URL
-- **Aba Divergências vazia**: Carregamento automático ao clicar na aba
-- **Gráfico OTIF incompleto**: Todas as rotas agora aparecem no "Ticket Médio por Rota"
-
-### 🔒 Melhorias de Segurança
-- **Proteção CSRF Completa**: Tokens implementados em todos os formulários POST
-- **Brute Force Protection**: Sistema ativo no login com bloqueio automático
-- **Sanitização Aprimorada**: Validação robusta de entrada com funções customizadas
-- **Prevenção XSS**: Escape adequado em todas as saídas HTML
-- **Segurança de Upload**: Validação de arquivos com limites de tamanho e extensão
+- **Roteirização independente do OTIF**: Corrigido header para que Roteirização e OTIF sejam menus independentes
+- **CSV com estruturas variáveis**: Parser agora funciona com CSVs de diferentes formatos e colunas em diferentes posições
+- **Match de rota aprimorado**: Tenta match inicial por código, depois por substring de nome para maior flexibilidade
+- **Parsing de valores**: Regex agora aceita valores com separador de milhares (.xxx,xx)
 
 ### 🔧 Melhorias Técnicas
-- **Queries SQL robustas**: Lógica condicional para cláusulas WHERE vazias
-- **UX aprimorada**: Navegação fluida entre abas do modal OTIF
-- **Performance**: Otimização de queries com LEFT JOIN e COALESCE
-- **Segurança**: Manutenção de prepared statements em todas as queries
+- **Configuração separada para testes**: Novo arquivo `includes/config-test.php` para servidor de testes
+- **FTP deploy separado para prod**: Script `deploy_ftp_prod.py` com exclusões apropriadas para ambiente de produção
+- **Automação de deploy**: Scripts Python para sincronização FTP com validação de ambiente
