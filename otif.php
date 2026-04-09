@@ -1092,10 +1092,11 @@ async function impParsearCSV(file){
         const row=rows[i];
         if(!row||row.length<3)continue;
 
-        // Procurar pedido (formato: NNNNNN/NNN)
+        // Procurar pedido (formato: NNNNNN/N, NNNNNN/NN, NNNNNN/NNN, etc.)
+        // Nota: /2 indica corte de fábrica (PF), /302 indica pedido normal
         let np=null;
         for(const cell of row){
-            const m=(cell||'').replace(/"/g,'').trim().match(/^(\d{6,7})\/(\d{3,})$/);
+            const m=(cell||'').replace(/"/g,'').trim().match(/^(\d{6,7})\/(\d+)$/);
             if(m){np=m[1];break;}
         }
         if(!np||sp.has(np))continue;
