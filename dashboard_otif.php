@@ -122,7 +122,7 @@ $motores_frete = $pdo->prepare("
     WHERE m.data_entrega BETWEEN ? AND ?
       AND m.valor_total > 0 AND m.valor_frete > 0
     GROUP BY m.motorista_id, mt.nome, mt.placa
-    ORDER BY pct_frete_motor DESC LIMIT 8
+    ORDER BY pct_frete_motor DESC LIMIT 50
 ");
 $motores_frete->execute([$di,$df]); $motores_frete = $motores_frete->fetchAll();
 
@@ -287,33 +287,57 @@ include 'includes/header.php';
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 
 <!-- ══ Cabeçalho ══════════════════════════════════════════════ -->
-<div class="flex flex-wrap justify-between items-center gap-3 mb-5">
-    <div class="flex items-center gap-2">
-        <a href="/otif.php" class="text-gray-500 hover:text-gray-300 text-sm transition">
-            <i class="fas fa-arrow-left mr-1"></i>OTIF
-        </a>
-        <span class="text-gray-700">/</span>
-        <h1 class="text-xl font-black text-emerald-400 flex items-center gap-2">
-            <i class="fas fa-chart-bar"></i> Dashboard OTIF
-        </h1>
+<div class="glass-card border border-gray-700/40 rounded-2xl p-6 mb-5">
+    <div class="flex flex-wrap justify-between items-center gap-4">
+        <div class="flex items-center gap-3">
+            <a href="/otif.php" class="text-gray-500 hover:text-gray-300 text-sm transition flex items-center gap-1">
+                <i class="fas fa-arrow-left"></i>OTIF
+            </a>
+            <span class="text-gray-700">/</span>
+            <h1 class="text-2xl font-black text-orange-400 flex items-center gap-2">
+                <i class="fas fa-chart-bar"></i> Dashboard OTIF
+            </h1>
+        </div>
+
+        <div class="flex flex-wrap gap-2 items-center">
+            <?php foreach(['7d'=>'📅 7 dias','15d'=>'📅 15 dias','mes'=>'📅 Mês'] as $r=>$rl): ?>
+            <a href="?range=<?=$r?>"
+               class="px-3 py-2 rounded-lg text-xs font-medium transition border <?=$range===$r?'bg-orange-600/30 border-orange-500 text-orange-300':'bg-gray-800/50 border-gray-700 hover:bg-gray-700/50 text-gray-400'?>">
+                <?=$rl?>
+            </a>
+            <?php endforeach; ?>
+
+            <div class="h-6 w-px bg-gray-700/40"></div>
+
+            <form method="GET" class="flex gap-1.5 items-center">
+                <input type="hidden" name="range" value="custom">
+                <input type="date" name="ini" value="<?=$di?>" class="bg-gray-800/50 border border-gray-700 rounded-lg px-2 py-1.5 text-xs focus:border-orange-500 focus:outline-none text-gray-300">
+                <input type="date" name="fim" value="<?=$df?>" class="bg-gray-800/50 border border-gray-700 rounded-lg px-2 py-1.5 text-xs focus:border-orange-500 focus:outline-none text-gray-300">
+                <button type="submit" class="bg-orange-600 hover:bg-orange-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition"><i class="fas fa-filter"></i></button>
+            </form>
+
+            <a href="/exportar_otif.php?formato=pdf&ini=<?=$di?>&fim=<?=$df?>" target="_blank"
+               class="bg-red-800 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1">
+                <i class="fas fa-file-pdf"></i> PDF
+            </a>
+        </div>
     </div>
-    <div class="flex flex-wrap gap-2 items-center">
-        <?php foreach(['7d'=>'7 dias','15d'=>'15 dias','mes'=>'Mês'] as $r=>$rl): ?>
-        <a href="?range=<?=$r?>"
-           class="px-3 py-1.5 rounded-xl text-xs font-medium transition <?=$range===$r?'bg-[var(--primary)] text-black':'bg-gray-800 hover:bg-gray-700 text-gray-400'?>">
-            <?=$rl?>
-        </a>
-        <?php endforeach; ?>
-        <form method="GET" class="flex gap-1.5 items-center">
-            <input type="hidden" name="range" value="custom">
-            <input type="date" name="ini" value="<?=$di?>" class="glass-card rounded-lg px-2 py-1.5 text-xs focus:border-[var(--primary)] focus:outline-none">
-            <input type="date" name="fim" value="<?=$df?>" class="glass-card rounded-lg px-2 py-1.5 text-xs focus:border-[var(--primary)] focus:outline-none">
-            <button type="submit" class="btn-primary px-3 py-1.5 rounded-lg text-xs font-bold"><i class="fas fa-filter"></i></button>
-        </form>
-        <a href="/exportar_otif.php?formato=pdf&ini=<?=$di?>&fim=<?=$df?>" target="_blank"
-           class="bg-red-800 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1">
-            <i class="fas fa-file-pdf"></i> PDF
-        </a>
+
+    <!-- Datas visualmente -->
+    <div class="mt-4 pt-4 border-t border-gray-700/40 flex items-center justify-between">
+        <div class="flex items-center gap-2 text-sm">
+            <i class="fas fa-calendar text-orange-400"></i>
+            <span class="text-gray-400">Período:</span>
+            <span class="font-bold text-gray-200"><?=$di_label?></span>
+            <span class="text-gray-600">→</span>
+            <span class="font-bold text-gray-200"><?=$df_label?></span>
+        </div>
+        <div class="text-xs text-gray-500">
+            <?php
+            $dias = (strtotime($df) - strtotime($di)) / 86400 + 1;
+            echo "Total: <span class='font-bold text-gray-300'>$dias dias</span>";
+            ?>
+        </div>
     </div>
 </div>
 
@@ -417,73 +441,78 @@ include 'includes/header.php';
     </div>
 </div>
 
-<!-- ══ 1b. Motoristas com Maior % Frete ════════════════════════ -->
-<?php if(!empty($motores_frete)): ?>
-<div class="glass-card rounded-2xl p-5 mb-5 border border-orange-700/30">
-    <h2 class="font-bold text-orange-400 mb-4 flex items-center gap-2">
-        <i class="fas fa-person-hiking text-orange-400"></i> Motoristas com Maior % Frete
-    </h2>
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <?php foreach($motores_frete as $i=>$mt):
-            $pct_fc = (float)$mt['pct_frete_motor'];
-            $fc_cor = $pct_fc > 4 ? 'text-red-400 bg-red-900/20' : ($pct_fc > 3 ? 'text-yellow-400 bg-yellow-900/20' : 'text-emerald-400 bg-emerald-900/20');
-            $pct_bar = $motores_frete[0]['pct_frete_motor'] > 0 ? round($pct_fc / $motores_frete[0]['pct_frete_motor'] * 100) : 0;
-        ?>
-        <div class="bg-gray-900/40 rounded-xl p-4 border border-gray-700/30">
-            <div class="flex justify-between items-start mb-3">
-                <div>
-                    <p class="font-bold text-gray-200"><?=htmlspecialchars(mb_substr($mt['motorista'],0,20))?></p>
-                    <p class="text-xs text-gray-600 font-mono"><?=htmlspecialchars($mt['placa'])?></p>
+<!-- ══ 1b+Análise. Motoristas + Análise de Pedidos ══════════════ -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
+
+    <!-- Motoristas com Maior % Frete (esquerda, menor) -->
+    <?php if(!empty($motores_frete)): ?>
+    <div class="glass-card rounded-2xl p-5 border border-orange-700/30">
+        <h2 class="font-bold text-orange-400 mb-4 flex items-center gap-2 text-sm">
+            <i class="fas fa-person-hiking text-orange-400"></i> Top Motoristas por Frete
+        </h2>
+        <div class="space-y-2 max-h-80 overflow-y-auto">
+            <?php foreach($motores_frete as $mt):
+                $pct_fc = (float)$mt['pct_frete_motor'];
+                $fc_cor = $pct_fc > 4 ? 'text-red-400 bg-red-900/20' : ($pct_fc > 3 ? 'text-yellow-400 bg-yellow-900/20' : 'text-emerald-400 bg-emerald-900/20');
+                $pct_bar = $motores_frete[0]['pct_frete_motor'] > 0 ? round($pct_fc / $motores_frete[0]['pct_frete_motor'] * 100) : 0;
+            ?>
+            <div class="bg-gray-900/40 rounded-lg p-3 border border-gray-700/30">
+                <div class="flex justify-between items-start mb-2">
+                    <div class="min-w-0 flex-1">
+                        <p class="font-bold text-gray-200 text-sm truncate"><?=htmlspecialchars(mb_substr($mt['motorista'],0,18))?></p>
+                        <p class="text-xs text-gray-600 font-mono"><?=htmlspecialchars($mt['placa'])?></p>
+                    </div>
+                    <span class="px-2 py-0.5 rounded text-xs font-black <?=$fc_cor?> flex-shrink-0 ml-2"><?=$mt['pct_frete_motor']?>%</span>
                 </div>
-                <span class="px-2.5 py-1 rounded-lg text-sm font-black <?=$fc_cor?>"><?=$mt['pct_frete_motor']?>%</span>
+
+                <div class="w-full bg-gray-700 rounded-full h-1.5 mb-1.5">
+                    <div class="bg-gradient-to-r from-emerald-500 to-red-500 h-1.5 rounded-full" style="width:<?=$pct_bar?>%"></div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-1 text-xs">
+                    <div><p class="text-gray-600">Mapas</p><p class="font-black text-blue-300"><?=$mt['mapas']?></p></div>
+                    <div><p class="text-gray-600">Valor</p><p class="font-black text-gray-300">R$ <?=number_format($mt['total_valor'],0,',','.')?></p></div>
+                    <div><p class="text-gray-600">Frete</p><p class="font-black text-orange-300">R$ <?=number_format($mt['total_frete'],0,',','.')?></p></div>
+                </div>
             </div>
-
-            <div class="w-full bg-gray-700 rounded-full h-2 mb-2">
-                <div class="bg-gradient-to-r from-emerald-500 to-red-500 h-2 rounded-full" style="width:<?=$pct_bar?>%"></div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2 text-xs">
-                <div><p class="text-gray-500">Mapas</p><p class="font-black text-blue-400"><?=$mt['mapas']?></p></div>
-                <div><p class="text-gray-500">Valor</p><p class="font-black text-gray-300">R$ <?=number_format($mt['total_valor'],0,',','.')?></p></div>
-            </div>
-        </div>
-        <?php endforeach; ?>
-    </div>
-</div>
-<?php endif; ?>
-
-
-<!-- ══ Análise de Pedidos ═════════════════════════════════════ -->
-<?php
-$vok  = (float)($valor_risco['valor_ok']  ?? 0);
-$vdiv = (float)($valor_risco['valor_div'] ?? 0);
-$vtot = $vok + $vdiv;
-if ($vtot > 0):
-$pct_em_risco = round($vdiv / $vtot * 100, 1);
-?>
-<div class="glass-card rounded-2xl p-5 mb-5 border border-gray-700/40">
-    <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
-        <i class="fas fa-package text-blue-400"></i> Análise de Pedidos
-    </h2>
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div class="rounded-xl p-4 text-center border border-emerald-800/40 bg-emerald-950/20">
-            <p class="text-xs text-gray-500 mb-2"><i class="fas fa-circle-check text-emerald-500 mr-1"></i>Pedidos OK</p>
-            <p class="text-3xl font-black text-emerald-400"><?=$valor_risco['qtd_ok']?></p>
-            <p class="text-sm text-gray-400 mt-2">R$ <?=number_format($vok,0,',','.')?></p>
-        </div>
-        <div class="rounded-xl p-4 text-center border border-red-800/40 bg-red-950/20">
-            <p class="text-xs text-gray-500 mb-2"><i class="fas fa-triangle-exclamation text-red-400 mr-1"></i>Pedidos com Divergência</p>
-            <p class="text-3xl font-black text-red-400"><?=$valor_risco['qtd_div']?></p>
-            <p class="text-sm text-gray-400 mt-2">R$ <?=number_format($vdiv,0,',','.')?><br/><span class="text-xs text-red-500 font-semibold"><?=$pct_em_risco?>% do total</span></p>
-        </div>
-        <div class="rounded-xl p-4 text-center border border-blue-800/40 bg-blue-950/20">
-            <p class="text-xs text-gray-500 mb-2"><i class="fas fa-boxes text-blue-400 mr-1"></i>Total de Pedidos</p>
-            <p class="text-3xl font-black text-blue-400"><?=(int)$valor_risco['qtd_ok']+(int)$valor_risco['qtd_div']?></p>
-            <p class="text-sm text-gray-400 mt-2">R$ <?=number_format($vtot,0,',','.')?></p>
+            <?php endforeach; ?>
         </div>
     </div>
+    <?php endif; ?>
+
+    <!-- Análise de Pedidos (direita, ao lado) -->
+    <?php
+    $vok  = (float)($valor_risco['valor_ok']  ?? 0);
+    $vdiv = (float)($valor_risco['valor_div'] ?? 0);
+    $vtot = $vok + $vdiv;
+    if ($vtot > 0):
+    $pct_em_risco = round($vdiv / $vtot * 100, 1);
+    ?>
+    <div class="glass-card rounded-2xl p-5 border border-gray-700/40">
+        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+            <i class="fas fa-package text-blue-400"></i> Análise de Pedidos
+        </h2>
+        <div class="space-y-3">
+            <div class="rounded-xl p-4 border border-emerald-800/40 bg-emerald-950/20">
+                <p class="text-xs text-gray-500 mb-2"><i class="fas fa-circle-check text-emerald-500 mr-1"></i>Pedidos OK</p>
+                <p class="text-3xl font-black text-emerald-400"><?=$valor_risco['qtd_ok']?></p>
+                <p class="text-sm text-gray-400 mt-2">R$ <?=number_format($vok,0,',','.')?></p>
+            </div>
+            <div class="rounded-xl p-4 border border-red-800/40 bg-red-950/20">
+                <p class="text-xs text-gray-500 mb-2"><i class="fas fa-triangle-exclamation text-red-400 mr-1"></i>Com Divergência</p>
+                <p class="text-3xl font-black text-red-400"><?=$valor_risco['qtd_div']?></p>
+                <p class="text-sm text-gray-400 mt-2">R$ <?=number_format($vdiv,0,',','.')?> • <span class="font-bold"><?=$pct_em_risco?>%</span></p>
+            </div>
+            <div class="rounded-xl p-4 border border-blue-800/40 bg-blue-950/20">
+                <p class="text-xs text-gray-500 mb-2"><i class="fas fa-boxes text-blue-400 mr-1"></i>Total</p>
+                <p class="text-2xl font-black text-blue-400"><?=(int)$valor_risco['qtd_ok']+(int)$valor_risco['qtd_div']?> pedidos</p>
+                <p class="text-sm text-gray-400 mt-2">R$ <?=number_format($vtot,0,',','.')?></p>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
+
 </div>
-<?php endif; ?>
 
 <!-- ══ 2. Evolução Diária ══════════════════════════════════════ -->
 <div class="glass-card rounded-2xl p-5 mb-5">
@@ -761,18 +790,131 @@ $pct_em_risco = round($vdiv / $vtot * 100, 1);
     </div>
     <?php endif; ?>
 </div>
+
+<!-- ══ 9+8. Top Motivos + Ticket Médio ════════════════════════ -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
+    <div class="glass-card rounded-2xl p-5">
         <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
-            <i class="fas fa-table text-blue-400"></i> Detalhamento por Motorista
+            <i class="fas fa-ranking-star text-yellow-400"></i> Top Motivos de Divergência
         </h2>
-        <?php if(empty($por_motor)): ?>
-        <p class="text-gray-600 text-sm text-center py-4">Nenhum dado disponível.</p>
+        <?php if(empty($top_div)): ?>
+        <p class="text-gray-600 text-center py-8">Sem divergências — OTIF perfeito! ✅</p>
         <?php else: ?>
-        <table class="w-full text-xs">
-            <thead><tr class="text-gray-500 uppercase border-b border-gray-700 text-left">
-                <th class="py-2">Motorista</th>
-                <th class="py-2 text-center">Mapas</th>
-                <th class="py-2 text-center">Ent.</th>
-                <th class="py-2 text-center">Div.</th>
+        <div style="position:relative;height:220px"><canvas id="chartDiv"></canvas></div>
+        <?php endif; ?>
+    </div>
+
+    <div class="glass-card rounded-2xl p-5">
+        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+            <i class="fas fa-coins text-amber-400"></i> Ticket Médio por Rota
+        </h2>
+        <p class="text-xs text-gray-500 mb-4">Calculado apenas sobre pedidos com valor cadastrado.</p>
+        <?php if(empty($ticket_rota)): ?>
+        <p class="text-gray-600 text-sm text-center py-8">Dados insuficientes — nenhum pedido com valor registrado no período.</p>
+        <?php else: ?>
+        <div style="position:relative;height:220px"><canvas id="chartTicket"></canvas></div>
+        <?php endif; ?>
+    </div>
+</div>
+
+<!-- ══ 10. Análise de Frete Detalhada ═════════════════════════ -->
+<div class="glass-card rounded-2xl p-5 mb-5 border border-orange-700/30">
+    <h2 class="font-bold text-orange-400 mb-4 flex items-center gap-2">
+        <i class="fas fa-truck text-orange-400"></i> Análise de Frete (Top 10 - Maior %)
+    </h2>
+
+    <!-- Legenda -->
+    <div class="mb-5 grid grid-cols-2 sm:grid-cols-4 gap-3 pb-4 border-b border-gray-700/40">
+        <div class="flex items-center gap-2 text-xs">
+            <span class="w-3 h-3 rounded-full bg-emerald-400"></span>
+            <span class="text-gray-400">Ótima (0-2%)</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+            <span class="w-3 h-3 rounded-full bg-lime-400"></span>
+            <span class="text-gray-400">Boa (2-3%)</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+            <span class="w-3 h-3 rounded-full bg-yellow-400"></span>
+            <span class="text-gray-400">Apertada (3-4%)</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+            <span class="w-3 h-3 rounded-full bg-red-400"></span>
+            <span class="text-gray-400">Crítica (>4%)</span>
+        </div>
+    </div>
+
+    <?php if(empty($frete_mapas)): ?>
+    <p class="text-gray-600 text-sm text-center py-8">Sem dados de frete no período.</p>
+    <?php else: ?>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <?php foreach($frete_mapas as $fm):
+            $pct_frete = (float)$fm['pct_frete'];
+            if($pct_frete > 4) {
+                $cor_bg = 'border-red-700/40 bg-red-950/20';
+                $cor_badge = 'bg-red-900/50 text-red-300';
+                $cor_dot = 'bg-red-400';
+                $status = '🔴 Crítica';
+            } elseif($pct_frete > 3) {
+                $cor_bg = 'border-yellow-700/40 bg-yellow-950/20';
+                $cor_badge = 'bg-yellow-900/50 text-yellow-300';
+                $cor_dot = 'bg-yellow-400';
+                $status = '⚠️ Apertada';
+            } elseif($pct_frete > 2) {
+                $cor_bg = 'border-lime-700/40 bg-lime-950/20';
+                $cor_badge = 'bg-lime-900/50 text-lime-300';
+                $cor_dot = 'bg-lime-400';
+                $status = '✅ Boa';
+            } else {
+                $cor_bg = 'border-emerald-700/40 bg-emerald-950/20';
+                $cor_badge = 'bg-emerald-900/50 text-emerald-300';
+                $cor_dot = 'bg-emerald-400';
+                $status = '✅ Ótima';
+            }
+        ?>
+        <div class="border rounded-xl p-4 <?=$cor_bg?>">
+            <div class="flex justify-between items-start mb-3">
+                <div>
+                    <p class="font-black text-white text-lg">#<?=htmlspecialchars($fm['numero_mapa'])?></p>
+                    <p class="text-xs text-gray-500 mt-0.5"><?=date('d/m/Y',strtotime($fm['data_entrega']))?></p>
+                </div>
+                <span class="px-3 py-1.5 rounded-lg text-sm font-black <?=$cor_badge?>"><?=$pct_frete?>%</span>
+            </div>
+
+            <div class="flex items-center gap-2 mb-3">
+                <span class="w-2 h-2 rounded-full <?=$cor_dot?>"></span>
+                <p class="text-sm font-bold text-gray-300"><?=$status?></p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 pt-3 border-t border-gray-700/40">
+                <div>
+                    <p class="text-xs text-gray-500 mb-0.5">Valor Mapa</p>
+                    <p class="font-black text-gray-200">R$ <?=number_format($fm['valor_total'],0,',','.')?></p>
+                </div>
+                <div>
+                    <p class="text-xs text-gray-500 mb-0.5">Frete</p>
+                    <p class="font-black text-gray-200">R$ <?=number_format($fm['valor_frete'],0,',','.')?></p>
+                </div>
+            </div>
+        </div>
+        <?php endforeach; ?>
+    </div>
+    <?php endif; ?>
+</div>
+
+<!-- ══ 11. Detalhamento por Motorista ══════════════════════════ -->
+<div class="glass-card rounded-2xl p-5 overflow-x-auto">
+    <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+        <i class="fas fa-table text-blue-400"></i> Detalhamento por Motorista
+    </h2>
+    <?php if(empty($por_motor)): ?>
+    <p class="text-gray-600 text-sm text-center py-4">Nenhum dado disponível.</p>
+    <?php else: ?>
+    <table class="w-full text-xs">
+        <thead><tr class="text-gray-500 uppercase border-b border-gray-700 text-left">
+            <th class="py-2">Motorista</th>
+            <th class="py-2 text-center">Mapas</th>
+            <th class="py-2 text-center">Ent.</th>
+            <th class="py-2 text-center">Div.</th>
                 <th class="py-2 text-center">OTIF</th>
                 <th class="py-2 text-right">%Frete</th>
             </tr></thead>
