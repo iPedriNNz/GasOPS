@@ -75,6 +75,7 @@ $pct_frete_geral = $geral['total_valor'] > 0
 $evol = $pdo->prepare("
     SELECT data_entrega AS dia,
            ROUND((SUM(total_entregas)-SUM(total_divergencias))/NULLIF(SUM(total_entregas),0)*100,1) AS pct,
+           ROUND(SUM(valor_frete)/NULLIF(SUM(valor_total),0)*100,2) AS pct_frete,
            SUM(total_entregas) AS entregas, SUM(total_divergencias) AS diverg
     FROM otif_mapas WHERE data_entrega BETWEEN ? AND ?
     GROUP BY dia ORDER BY dia
@@ -234,6 +235,7 @@ $labels_js = json_encode(array_map(fn($d) => date('d/m', strtotime($d)), $date_r
 
 $by_dia       = array_column($evol, null, 'dia');
 $data_pct     = json_encode(array_map(fn($d) => isset($by_dia[$d]) ? (float)$by_dia[$d]['pct'] : null, $date_range));
+$data_pct_frete = json_encode(array_map(fn($d) => isset($by_dia[$d]) ? (float)$by_dia[$d]['pct_frete'] : null, $date_range));
 $data_ent     = json_encode(array_map(fn($d) => isset($by_dia[$d]) ? (int)$by_dia[$d]['entregas'] : 0, $date_range));
 $data_div     = json_encode(array_map(fn($d) => isset($by_dia[$d]) ? (int)$by_dia[$d]['diverg'] : 0, $date_range));
 $meta_line    = json_encode(array_fill(0, count($date_range), $otif_meta));
@@ -394,22 +396,22 @@ include 'includes/header.php';
         <div style="position:relative;height:160px"><canvas id="chartDistFrete"></canvas></div>
 
         <!-- Legenda -->
-        <div class="mt-4 space-y-1.5 text-xs">
-            <div class="flex justify-between items-center">
-                <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> 0-2%</span>
-                <span class="font-black text-gray-300"><?=(int)($dist_frete['ate_2'] ?? 0)?></span>
+        <div class="mt-4 space-y-2 text-xs">
+            <div class="flex justify-between items-center p-2 bg-emerald-900/30 rounded-lg">
+                <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Ótima Margem (0-2%)</span>
+                <span class="font-black text-emerald-400">Mapas: <?=(int)($dist_frete['ate_2'] ?? 0)?></span>
             </div>
-            <div class="flex justify-between items-center">
-                <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-lime-400"></span> 2-3%</span>
-                <span class="font-black text-gray-300"><?=(int)($dist_frete['de_2_3'] ?? 0)?></span>
+            <div class="flex justify-between items-center p-2 bg-lime-900/30 rounded-lg">
+                <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-lime-400"></span> Boa Margem (2-3%)</span>
+                <span class="font-black text-lime-400">Mapas: <?=(int)($dist_frete['de_2_3'] ?? 0)?></span>
             </div>
-            <div class="flex justify-between items-center">
-                <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-yellow-400"></span> 3-4%</span>
-                <span class="font-black text-gray-300"><?=(int)($dist_frete['de_3_4'] ?? 0)?></span>
+            <div class="flex justify-between items-center p-2 bg-yellow-900/30 rounded-lg">
+                <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-yellow-400"></span> Margem Apertada (3-4%)</span>
+                <span class="font-black text-yellow-400">Mapas: <?=(int)($dist_frete['de_3_4'] ?? 0)?></span>
             </div>
-            <div class="flex justify-between items-center">
-                <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-red-400"></span> >4%</span>
-                <span class="font-black text-gray-300"><?=(int)($dist_frete['acima_4'] ?? 0)?></span>
+            <div class="flex justify-between items-center p-2 bg-red-900/30 rounded-lg">
+                <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-red-400"></span> Margem Crítica (>4%)</span>
+                <span class="font-black text-red-400">Mapas: <?=(int)($dist_frete['acima_4'] ?? 0)?></span>
             </div>
         </div>
     </div>
@@ -451,7 +453,7 @@ include 'includes/header.php';
 <?php endif; ?>
 
 
-<!-- ══ 5. Valor em Risco ═══════════════════════════════════════ -->
+<!-- ══ Análise de Pedidos ═════════════════════════════════════ -->
 <?php
 $vok  = (float)($valor_risco['valor_ok']  ?? 0);
 $vdiv = (float)($valor_risco['valor_div'] ?? 0);
@@ -459,21 +461,26 @@ $vtot = $vok + $vdiv;
 if ($vtot > 0):
 $pct_em_risco = round($vdiv / $vtot * 100, 1);
 ?>
-<div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
-    <div class="glass-card rounded-2xl p-4 text-center border border-emerald-800/40">
-        <p class="text-xs text-gray-500 mb-1"><i class="fas fa-check-circle text-emerald-500 mr-1"></i>Valor Entregue OK</p>
-        <p class="text-2xl font-black text-emerald-400">R$ <?=number_format($vok,0,',','.')?></p>
-        <p class="text-xs text-gray-600 mt-0.5"><?=$valor_risco['qtd_ok']?> pedidos</p>
-    </div>
-    <div class="glass-card rounded-2xl p-4 text-center border border-red-800/40">
-        <p class="text-xs text-gray-500 mb-1"><i class="fas fa-triangle-exclamation text-red-400 mr-1"></i>Valor com Divergência</p>
-        <p class="text-2xl font-black text-red-400">R$ <?=number_format($vdiv,0,',','.')?></p>
-        <p class="text-xs text-gray-600 mt-0.5"><?=$valor_risco['qtd_div']?> pedidos · <?=$pct_em_risco?>% do total</p>
-    </div>
-    <div class="glass-card rounded-2xl p-4 text-center border border-blue-800/40">
-        <p class="text-xs text-gray-500 mb-1"><i class="fas fa-dollar-sign text-blue-400 mr-1"></i>Total com Valor</p>
-        <p class="text-2xl font-black text-blue-400">R$ <?=number_format($vtot,0,',','.')?></p>
-        <p class="text-xs text-gray-600 mt-0.5"><?=(int)$valor_risco['qtd_ok']+(int)$valor_risco['qtd_div']?> pedidos</p>
+<div class="glass-card rounded-2xl p-5 mb-5 border border-gray-700/40">
+    <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
+        <i class="fas fa-package text-blue-400"></i> Análise de Pedidos
+    </h2>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="rounded-xl p-4 text-center border border-emerald-800/40 bg-emerald-950/20">
+            <p class="text-xs text-gray-500 mb-2"><i class="fas fa-circle-check text-emerald-500 mr-1"></i>Pedidos OK</p>
+            <p class="text-3xl font-black text-emerald-400"><?=$valor_risco['qtd_ok']?></p>
+            <p class="text-sm text-gray-400 mt-2">R$ <?=number_format($vok,0,',','.')?></p>
+        </div>
+        <div class="rounded-xl p-4 text-center border border-red-800/40 bg-red-950/20">
+            <p class="text-xs text-gray-500 mb-2"><i class="fas fa-triangle-exclamation text-red-400 mr-1"></i>Pedidos com Divergência</p>
+            <p class="text-3xl font-black text-red-400"><?=$valor_risco['qtd_div']?></p>
+            <p class="text-sm text-gray-400 mt-2">R$ <?=number_format($vdiv,0,',','.')?><br/><span class="text-xs text-red-500 font-semibold"><?=$pct_em_risco?>% do total</span></p>
+        </div>
+        <div class="rounded-xl p-4 text-center border border-blue-800/40 bg-blue-950/20">
+            <p class="text-xs text-gray-500 mb-2"><i class="fas fa-boxes text-blue-400 mr-1"></i>Total de Pedidos</p>
+            <p class="text-3xl font-black text-blue-400"><?=(int)$valor_risco['qtd_ok']+(int)$valor_risco['qtd_div']?></p>
+            <p class="text-sm text-gray-400 mt-2">R$ <?=number_format($vtot,0,',','.')?></p>
+        </div>
     </div>
 </div>
 <?php endif; ?>
@@ -671,31 +678,89 @@ $pct_em_risco = round($vdiv / $vtot * 100, 1);
 
 <!-- ══ 10+11. Frete + Tabela Motoristas ══════════════════════ -->
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
-    <!-- Análise de frete -->
-    <div class="glass-card rounded-2xl p-5">
-        <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
-            <i class="fas fa-truck text-orange-400"></i> Análise de Frete (Top % alto)
-        </h2>
-        <?php if(empty($frete_mapas)): ?>
-        <p class="text-gray-600 text-sm text-center py-8">Sem dados de frete no período.</p>
-        <?php else: ?>
-        <div class="space-y-2 max-h-56 overflow-y-auto">
-            <?php foreach($frete_mapas as $fm):
-                $fc = $fm['pct_frete']>4?'text-red-400 bg-red-900/30':($fm['pct_frete']>3?'text-yellow-400 bg-yellow-900/30':'text-emerald-400 bg-emerald-900/30');
-            ?>
-            <div class="flex justify-between items-center bg-gray-900/60 rounded-xl px-3 py-2 text-sm">
-                <span class="font-mono font-bold text-white">#<?=htmlspecialchars($fm['numero_mapa'])?></span>
-                <span class="text-gray-500 text-xs"><?=date('d/m',strtotime($fm['data_entrega']))?></span>
-                <span class="text-gray-400 text-xs">R$ <?=number_format($fm['valor_total'],0,',','.')?></span>
-                <span class="px-2 py-0.5 rounded-full text-xs font-black <?=$fc?>"><?=$fm['pct_frete']?>%<?=$fm['pct_frete']>4?' ⚠️':''?></span>
-            </div>
-            <?php endforeach; ?>
+<!-- ══ 10. Análise de Frete Detalhada ═════════════════════════ -->
+<div class="glass-card rounded-2xl p-5 mb-5 border border-orange-700/30">
+    <h2 class="font-bold text-orange-400 mb-4 flex items-center gap-2">
+        <i class="fas fa-truck text-orange-400"></i> Análise de Frete (Top 10 - Maior %)
+    </h2>
+
+    <!-- Legenda -->
+    <div class="mb-5 grid grid-cols-2 sm:grid-cols-4 gap-3 pb-4 border-b border-gray-700/40">
+        <div class="flex items-center gap-2 text-xs">
+            <span class="w-3 h-3 rounded-full bg-emerald-400"></span>
+            <span class="text-gray-400">Ótima (0-2%)</span>
         </div>
-        <?php endif; ?>
+        <div class="flex items-center gap-2 text-xs">
+            <span class="w-3 h-3 rounded-full bg-lime-400"></span>
+            <span class="text-gray-400">Boa (2-3%)</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+            <span class="w-3 h-3 rounded-full bg-yellow-400"></span>
+            <span class="text-gray-400">Apertada (3-4%)</span>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+            <span class="w-3 h-3 rounded-full bg-red-400"></span>
+            <span class="text-gray-400">Crítica (>4%)</span>
+        </div>
     </div>
 
-    <!-- Tabela motoristas -->
-    <div class="glass-card rounded-2xl p-5 overflow-x-auto">
+    <?php if(empty($frete_mapas)): ?>
+    <p class="text-gray-600 text-sm text-center py-8">Sem dados de frete no período.</p>
+    <?php else: ?>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <?php foreach($frete_mapas as $fm):
+            $pct_frete = (float)$fm['pct_frete'];
+            if($pct_frete > 4) {
+                $cor_bg = 'border-red-700/40 bg-red-950/20';
+                $cor_badge = 'bg-red-900/50 text-red-300';
+                $cor_dot = 'bg-red-400';
+                $status = '🔴 Crítica';
+            } elseif($pct_frete > 3) {
+                $cor_bg = 'border-yellow-700/40 bg-yellow-950/20';
+                $cor_badge = 'bg-yellow-900/50 text-yellow-300';
+                $cor_dot = 'bg-yellow-400';
+                $status = '⚠️ Apertada';
+            } elseif($pct_frete > 2) {
+                $cor_bg = 'border-lime-700/40 bg-lime-950/20';
+                $cor_badge = 'bg-lime-900/50 text-lime-300';
+                $cor_dot = 'bg-lime-400';
+                $status = '✅ Boa';
+            } else {
+                $cor_bg = 'border-emerald-700/40 bg-emerald-950/20';
+                $cor_badge = 'bg-emerald-900/50 text-emerald-300';
+                $cor_dot = 'bg-emerald-400';
+                $status = '✅ Ótima';
+            }
+        ?>
+        <div class="border rounded-xl p-4 <?=$cor_bg?>">
+            <div class="flex justify-between items-start mb-3">
+                <div>
+                    <p class="font-black text-white text-lg">#<?=htmlspecialchars($fm['numero_mapa'])?></p>
+                    <p class="text-xs text-gray-500 mt-0.5"><?=date('d/m/Y',strtotime($fm['data_entrega']))?></p>
+                </div>
+                <span class="px-3 py-1.5 rounded-lg text-sm font-black <?=$cor_badge?>"><?=$pct_frete?>%</span>
+            </div>
+
+            <div class="flex items-center gap-2 mb-3">
+                <span class="w-2 h-2 rounded-full <?=$cor_dot?>"></span>
+                <p class="text-sm font-bold text-gray-300"><?=$status?></p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 pt-3 border-t border-gray-700/40">
+                <div>
+                    <p class="text-xs text-gray-500 mb-0.5">Valor Mapa</p>
+                    <p class="font-black text-gray-200">R$ <?=number_format($fm['valor_total'],0,',','.')?></p>
+                </div>
+                <div>
+                    <p class="text-xs text-gray-500 mb-0.5">Frete</p>
+                    <p class="font-black text-gray-200">R$ <?=number_format($fm['valor_frete'],0,',','.')?></p>
+                </div>
+            </div>
+        </div>
+        <?php endforeach; ?>
+    </div>
+    <?php endif; ?>
+</div>
         <h2 class="font-bold text-gray-200 mb-4 flex items-center gap-2">
             <i class="fas fa-table text-blue-400"></i> Detalhamento por Motorista
         </h2>
@@ -795,18 +860,11 @@ new Chart(document.getElementById('chartEvol'), {
                 yAxisID: 'yPct', order: 1,
             },
             {
-                label: 'Meta <?=$otif_meta?>%',
-                data: <?=$meta_line?>,
-                type: 'line', borderColor: 'rgba(52,211,153,.35)',
-                borderWidth: 1.5, borderDash: [6,4], pointRadius: 0,
-                fill: false, yAxisID: 'yPct',
-            },
-            {
-                label: 'Alerta <?=$otif_alerta?>%',
-                data: <?=$alerta_line?>,
-                type: 'line', borderColor: 'rgba(234,179,8,.3)',
-                borderWidth: 1, borderDash: [3,3], pointRadius: 0,
-                fill: false, yAxisID: 'yPct',
+                label: '% Frete',
+                data: <?=$data_pct_frete?>,
+                type: 'line', borderColor: '#f97316', borderWidth: 2,
+                pointRadius: 4, tension: 0.3, fill: false, spanGaps: true,
+                yAxisID: 'yFrete', order: 1,
             },
         ]
     },
@@ -815,9 +873,10 @@ new Chart(document.getElementById('chartEvol'), {
         interaction: { mode: 'index', intersect: false },
         plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 9 } } } },
         scales: {
-            y:    { ticks: { font: { size: 9 }, stepSize: 1 }, grid: { color: 'rgba(255,255,255,.04)' } },
-            yPct: { position: 'right', min: 0, max: 100, ticks: { callback: v => v+'%', font: { size: 9 } }, grid: { display: false } },
-            x:    { ticks: { font: { size: 9 }, maxRotation: 45 } }
+            y:     { ticks: { font: { size: 9 }, stepSize: 1 }, grid: { color: 'rgba(255,255,255,.04)' } },
+            yPct:  { position: 'right', min: 0, max: 100, ticks: { callback: v => v+'%', font: { size: 9 } }, grid: { display: false } },
+            yFrete: { position: 'right', min: 0, max: 8, ticks: { callback: v => v+'%', font: { size: 9 } }, grid: { display: false } },
+            x:     { ticks: { font: { size: 9 }, maxRotation: 45 } }
         }
     }
 });
