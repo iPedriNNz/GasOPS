@@ -1,0 +1,178 @@
+╔════════════════════════════════════════════════════════════════════════════════╗
+║                                                                                  ║
+║                    🎯 NOVAS IMPLEMENTAÇÕES PARA VENDEDORES                       ║
+║                                    GASÔMETRO MADEIRAS                            ║
+║                                                                                  ║
+╚════════════════════════════════════════════════════════════════════════════════╝
+
+
+📋 RESUMO EXECUTIVO
+═══════════════════════════════════════════════════════════════════════════════
+
+Olá! 👋 Estamos em fase de TESTES de novas funcionalidades. Esta é uma breve
+explicação do que mudou e como usar.
+
+⚠️  IMPORTANTE: Durante os testes, se algo não funcionar, envie uma mensagem
+    no WhatsApp com a descrição do problema E uma SCREENSHOT. Sua ajuda é
+    fundamental para melhorar o sistema!
+
+
+📦 O QUE ESTÁ LIBERADO PARA USAR?
+═══════════════════════════════════════════════════════════════════════════════
+
+✅ LIBERADO (Usar normalmente)
+   • Cadastrar pedidos (Meus Pedidos)
+   • Editar data e observações de pedidos em agendamento
+   • Ver seus pedidos já finalizados (aba "Finalizados")
+   • Buscar seus pedidos pelo número ← NOVO!
+   • Ver em qual mapa de entrega seus pedidos foram incluídos ← NOVO!
+   • Acompanhar mapas de entrega (datas, motorista, rota) ← NOVO!
+
+❌ NÃO USAR POR ENQUANTO (Em testes internos)
+   • Devoluções — ainda em desenvolvimento
+   • Pedidos de Corte — ainda em desenvolvimento
+
+
+🆕 TRÊS NOVAS IMPLEMENTAÇÕES
+═══════════════════════════════════════════════════════════════════════════════
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 1️⃣  BUSCAR MEU PEDIDO (Novo! ⭐)                                            │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ O que é?                                                                     │
+│ → Procure seus pedidos pelo número e veja em qual mapa de entrega estão    │
+│                                                                              │
+│ Como usar?                                                                   │
+│ 1. Vá ao header (topo da página)                                            │
+│ 2. Clique na barra de BUSCA                                                 │
+│ 3. Digite seu número de pedido (exemplo: 439660)                            │
+│ 4. Sistema mostra:                                                           │
+│    - SEU PEDIDO (azul) ← informações do agendamento                          │
+│    - MAPAS (verde) ← em qual mapa foi incluído, motorista, data, rota       │
+│ 5. Clique no mapa para ver mais detalhes                                    │
+│                                                                              │
+│ ⚠️  Dica importante:                                                         │
+│     • Use APENAS números (439660, não 439.660)                              │
+│     • Se seu pedido ainda não está em mapa, aparece só azul                 │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 2️⃣  MAPAS DE ENTREGA (Novo! ⭐)                                             │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ O que é?                                                                     │
+│ → Dashboard que mostra TODOS os mapas em circulação, filtrados por data    │
+│                                                                              │
+│ Como usar?                                                                   │
+│ 1. Abra o MENU LATERAL (esquerda da tela)                                   │
+│ 2. Procure por "Mapas de Entrega" (ícone 🚚 verde)                          │
+│ 3. Sistema mostra todos os mapas de hoje (ou escolha outra data)           │
+│ 4. Para cada mapa você vê:                                                   │
+│    • Número do mapa (ex: Mapa #12345)                                       │
+│    • Motorista (quem está entregando)                                       │
+│    • Placa do carro                                                         │
+│    • Rota/Região de entrega                                                 │
+│    • Data de entrega                                                        │
+│    • Quantos pedidos tem naquele mapa                                       │
+│ 5. Clique em qualquer mapa para ver detalhes                                │
+│                                                                              │
+│ 🎯 Use para: Acompanhar quando seus pedidos saem para entrega               │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 3️⃣  MEUS AGENDAMENTOS - Aba Finalizados (Novo! ⭐)                          │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ O que é?                                                                     │
+│ → Agora seus pedidos finalizados ficam em uma aba separada                 │
+│                                                                              │
+│ Como usar?                                                                   │
+│ 1. Abra "Meus Agendamentos" (menu lateral ou dashboard)                    │
+│ 2. Você vê 2 abas:                                                          │
+│    • ATIVOS ← pedidos ainda sendo processados/entregues                     │
+│    • FINALIZADOS ← pedidos já entregues                                     │
+│ 3. Clique em "FINALIZADOS" para ver histórico de entregas                  │
+│                                                                              │
+│ 🎯 Use para: Consultar histórico de pedidos já entregues                    │
+│                                                                              │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+
+❓ COMO ACESSAR A AJUDA COMPLETA?
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Clique no SEU NOME/AVATAR (canto superior direito)
+2. Aparece um menu dropdown
+3. Clique em "Ajuda" (ícone ❓)
+4. LEIA:
+   ✓ Visão Geral — entender como o sistema funciona
+   ✓ Meus Agendamentos — como cadastrar e editar pedidos
+   ✓ Mapas de Entrega — acompanhar entregas
+   ✓ Buscar Pedido — procurar seus pedidos
+   ✓ Boas Práticas — dicas importantes
+
+A seção de ajuda está estruturada POR PAPEL, então você só vê o que é
+relevante para vendedores. 📚
+
+
+⚠️  FASE DE TESTES — REPORTE PROBLEMAS!
+═══════════════════════════════════════════════════════════════════════════════
+
+Se algo NÃO FUNCIONAR:
+
+1. 📸 Tire um SCREENSHOT (Print Screen) do problema
+2. 📱 Envie no WhatsApp com:
+   → Descrição do que você estava fazendo
+   → O que deveria acontecer
+   → O que realmente aconteceu
+   → Screenshot do problema
+
+Exemplo de mensagem:
+   "Oi! Tentei buscar o pedido 439660 mas apareceu erro 500.
+    Preciso procurar em qual mapa esse pedido está. Screenshot: [imagem]"
+
+🔧 Com seus reports, conseguimos corrigir e melhorar o sistema!
+
+
+📝 RESUMO DAS MUDANÇAS
+═══════════════════════════════════════════════════════════════════════════════
+
+Antes                              |  Agora
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┃━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Só via seus pedidos                |  ✨ Vê também em qual MAPA está
+Buscava só por cliente/pedido      |  ✨ Busca agora MOSTRA MAPAS relacionados
+Tinha dificuldade acompanhar       |  ✨ Dashboard de Mapas por DATA
+mapa da entrega                    |
+Pedidos finalizados misturados     |  ✨ Aba separada "FINALIZADOS"
+Não dava para ver histórico        |  ✨ Organização histórica clara
+
+
+❣️  PRÓXIMAS FUNCIONALIDADES (Em breve)
+═══════════════════════════════════════════════════════════════════════════════
+
+Pós-testes, se tudo funcionar bem:
+  🚀 Notificações quando pedido entra em mapa
+  🚀 Notificações quando mapa está próximo de chegar
+  🚀 Devoluções (quando cliente recusa ou há problema)
+  🚀 Pedidos de Corte (cortes personalizados para clientes)
+
+
+📞 SUPORTE & DÚVIDAS
+═══════════════════════════════════════════════════════════════════════════════
+
+Dúvida sobre como usar?
+  → Acesse a seção "AJUDA" (ícone ❓ no menu)
+
+Algo não está funcionando?
+  → Envie PRINT + descrição NO WHATSAPP
+
+Sugestão de melhoria?
+  → Pode mandar também! Queremos melhorar para você
+
+
+═══════════════════════════════════════════════════════════════════════════════
+
+                    ✅ Obrigado por participar dos testes!
+                          Sua ajuda é essencial! 🙌
+
+═══════════════════════════════════════════════════════════════════════════════

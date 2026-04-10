@@ -249,6 +249,7 @@ include 'includes/header.php';
                     if ($role === 'vendedor') {
                         $modulos = [
                             ['/meus_agendamentos.php','fa-list','text-orange-400','Meus Pedidos'],
+                            ['/meus_mapas.php','fa-truck','text-green-400','Mapas de Entrega'],
                             ['/devolucoes.php','fa-rotate-left','text-sky-400','Devoluções'],
                             ['/pedidos_corte.php','fa-scissors','text-yellow-400','Cortes'],
                         ];
@@ -755,11 +756,15 @@ include 'includes/header.php';
                 <?php if ($role === 'vendedor'): ?>
                 <h4>Para Vendedores</h4>
                 <div class="space-y-2">
+                    <div class="help-warn" style="background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.3);"><i class="fas fa-triangle-exclamation mt-0.5 flex-shrink-0"></i><span><strong>⏳ Em Testes:</strong> Devoluções e Pedidos de Corte ainda estão sendo desenvolvidos. <strong>Não use esses módulos por enquanto</strong>. Use apenas Meus Agendamentos, Mapas de Entrega e Busca.</span></div>
                     <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span><strong>Cadastre o pedido no mesmo dia</strong> que receber a confirmação do cliente.</span></div>
                     <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span><strong>Informe observações específicas</strong>: forma de pagamento, horário de atendimento, restrições de acesso.</span></div>
                     <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span><strong>Confira a rota</strong> ao cadastrar — pedido na rota errada pode atrasar a entrega.</span></div>
+                    <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span><strong>Edite data e observações</strong> quando o pedido ainda estiver agendado — útil para ajustes de última hora.</span></div>
+                    <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span><strong>Busque seus pedidos</strong> por número para descobrir em qual mapa de entrega estão — veja motorista, rota e data.</span></div>
+                    <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span><strong>Acompanhe Mapas de Entrega</strong> diariamente para saber quando/como seus pedidos saem.</span></div>
                     <div class="help-warn"><i class="fas fa-triangle-exclamation mt-0.5 flex-shrink-0"></i><span>Não use pontos no número do pedido. Use <code class="shortcut">436261</code>, não <code class="shortcut">436.261</code>.</span></div>
-                    <div class="help-warn"><i class="fas fa-triangle-exclamation mt-0.5 flex-shrink-0"></i><span>Se o cliente recusar a entrega, registre uma <strong>devolução</strong> imediatamente para o controle de OTIF ficar preciso.</span></div>
+                    <div class="help-warn"><i class="fas fa-triangle-exclamation mt-0.5 flex-shrink-0"></i><span><strong>Fase de Testes:</strong> Se algo não funcionar, envie print + descrição no WhatsApp. Sua ajuda é fundamental!</span></div>
                 </div>
                 <?php endif; ?>
 
