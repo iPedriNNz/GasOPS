@@ -866,7 +866,7 @@ include 'includes/header.php'; ?>
 
         <?php if (!empty($pedidos_em_rota_hoje)): ?>
         <div>
-            <h3 class="text-sm font-bold text-gray-300 mb-2"><i class="fas fa-calendar-day mr-1 text-[var(--primary)]"></i>Pedidos em Rota - Data Projetada de Entrega: <?= date('d/m (D)', strtotime($prox_dia_util)) ?> (<?= count($pedidos_em_rota_hoje) ?>)</h3>
+            <h3 class="text-sm font-bold text-gray-300 mb-2"><i class="fas fa-calendar-day mr-1 text-[var(--primary)]"></i>Pedidos em Rota - Data Projetada de Entrega: <?= date('d/m', strtotime($prox_dia_util)) ?> (<?= count($pedidos_em_rota_hoje) ?>)</h3>
             <div class="overflow-x-auto"><table class="w-full text-sm">
                 <thead class="bg-gray-700/60 text-xs text-gray-400">
                     <tr><th class="p-2.5 text-left">Nº Pedido</th><th class="p-2.5 text-left">Cliente</th><th class="p-2.5 text-left">Rota</th><th class="p-2.5 text-left">Vendedor</th><th class="p-2.5 text-center">Entrega Projetada</th></tr>
@@ -890,7 +890,7 @@ include 'includes/header.php'; ?>
 
 <div class="bg-gray-800 border border-gray-700 rounded-2xl overflow-hidden mb-6">
     <div class="px-5 py-4 border-b border-gray-700 flex justify-between items-center">
-        <h2 class="font-bold text-lg flex items-center gap-2"><i class="fas fa-map-marked-alt text-emerald-400"></i> Mapas OTIF para <?= date('d/m (D)', strtotime($prox_dia_util)) ?></h2>
+        <h2 class="font-bold text-lg flex items-center gap-2"><i class="fas fa-map-marked-alt text-emerald-400"></i> Mapas OTIF para <?= date('d/m', strtotime($prox_dia_util)) ?></h2>
         <a href="?data=<?= $data_sel ?>&pdf=otif" target="_blank"
            class="text-xs bg-red-800 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg font-bold transition flex items-center gap-1">
             <i class="fas fa-file-pdf"></i> PDF
