@@ -15,11 +15,17 @@ if ($_SESSION['role'] !== 'vendedor') { header('Location: index.php'); exit; }
 
 $uid = $_SESSION['user_id'];
 $q   = trim($_GET['q'] ?? '');
+
+// ── Limpeza do input ─────────────────────────────────────────
+// Remove pontos, hífens e zero à esquerda; aceita variações
+$q_clean = preg_replace('/[^\d]/', '', $q);  // Remove tudo que não é dígito
+$q_clean = ltrim($q_clean, '0') ?: '0';      // Remove zeros à esquerda
+
 $resultado = null;
 $tipo_resultado = null;  // 'mapa' ou 'agendamento' ou null
 
-if (strlen($q) >= 2) {
-    // 1. Buscar se está em algum mapa E se o vendedor tem pedidos naquele mapa
+if (strlen($q_clean) >= 2) {
+    // 1. Buscar se está em algum mapa (qualquer mapa, não filtra por vendedor)
     $mapa_stmt = $pdo->prepare("
         SELECT m.id, m.numero_mapa, m.data_entrega, mt.nome AS motorista, mt.placa, r.nome AS rota,
                COUNT(mp.id) AS qtd_pedidos
@@ -27,43 +33,27 @@ if (strlen($q) >= 2) {
         LEFT JOIN otif_mapa_pedidos mp ON m.id = mp.mapa_id
         LEFT JOIN motoristas mt ON m.motorista_id = mt.id
         LEFT JOIN rotas r ON m.rota_id = r.id
-        WHERE mp.numero_pedido = ?
+        WHERE mp.numero_pedido = ? OR mp.numero_pedido = LPAD(?, 6, '0')
         GROUP BY m.id
         LIMIT 1
     ");
-    $mapa_stmt->execute([$q]);
+    $mapa_stmt->execute([$q_clean, $q_clean]);
     $mapa = $mapa_stmt->fetch(PDO::FETCH_ASSOC);
 
-    // Validar que o vendedor tem pedidos naquele mapa
     if ($mapa) {
-        $vendor_check = $pdo->prepare("
-            SELECT COUNT(*)
-            FROM otif_mapa_pedidos mp
-            JOIN pedidos p ON mp.numero_pedido = p.numero_pedido
-            WHERE mp.mapa_id = ? AND p.vendedor_id = ?
-        ");
-        $vendor_check->execute([$mapa['id'], $uid]);
-        $tem_pedidos_no_mapa = (int)$vendor_check->fetchColumn() > 0;
-
-        if ($tem_pedidos_no_mapa) {
-            $resultado = $mapa;
-            $tipo_resultado = 'mapa';
-        } else {
-            $mapa = null;
-        }
-    }
-
-    if (!$mapa) {
-        // 2. Se não está em mapa, buscar agendamento/corte do vendedor
+        $resultado = $mapa;
+        $tipo_resultado = 'mapa';
+    } else {
+        // 2. Se não está em mapa, buscar agendamento (filtra por vendedor)
         $agen_stmt = $pdo->prepare("
             SELECT 'agendamento' AS tipo, p.id, p.numero_pedido, p.cliente_nome, p.status,
                    r.nome AS rota_nome, p.data_fechamento, 'detalhes_pedido.php' AS link_detalhes
             FROM pedidos p
             LEFT JOIN rotas r ON p.rota_id = r.id
-            WHERE p.numero_pedido = ? AND p.vendedor_id = ? AND p.arquivado = 0
+            WHERE (p.numero_pedido = ? OR p.numero_pedido = LPAD(?, 6, '0')) AND p.vendedor_id = ? AND p.arquivado = 0
             LIMIT 1
         ");
-        $agen_stmt->execute([$q, $uid]);
+        $agen_stmt->execute([$q_clean, $q_clean, $uid]);
         $agendamento = $agen_stmt->fetch(PDO::FETCH_ASSOC);
 
         if ($agendamento) {
@@ -100,11 +90,12 @@ include 'includes/header.php';
     </div>
 
     <!-- Resultado -->
-    <?php if (strlen($q) < 2): ?>
+    <?php if (strlen($q_clean) < 2): ?>
         <!-- Instrução inicial -->
         <div class="bg-gray-800 rounded-2xl p-12 border border-gray-700 text-center">
             <i class="fas fa-inbox text-5xl text-gray-600 mb-4"></i>
             <p class="text-gray-400">Digite o número do pedido para começar a buscar</p>
+            <p class="text-sm text-gray-500 mt-2">Formato: 123456 ou 087651 (com ou sem zeros à esquerda, com ou sem pontos)</p>
         </div>
     <?php elseif ($resultado === null): ?>
         <!-- Nenhum resultado -->
