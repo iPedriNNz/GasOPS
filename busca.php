@@ -146,16 +146,24 @@ $status_cls    = ['agendado_vendedor'=>'bg-yellow-600','agendado_expedicao'=>'bg
     <?php if ($q && strlen($q) < 2): ?>
         <p class="text-gray-400 text-center">Digite ao menos 2 caracteres.</p>
     <?php elseif ($q): ?>
-        <p class="text-gray-400 text-sm mb-6">
-            <?= count($pedidos) + count($cancelamentos) + count($devolucoes) + count($cortes) + count($mapas) ?> resultado(s) para
-            "<strong class="text-white"><?= htmlspecialchars($q) ?></strong>"
-        </p>
+        <div class="mb-8 p-4 bg-blue-950/40 border border-blue-900/50 rounded-2xl">
+            <p class="text-blue-200 text-sm flex items-center gap-2">
+                <i class="fas fa-info-circle"></i>
+                <strong><?= count($pedidos) + count($cancelamentos) + count($devolucoes) + count($cortes) + count($mapas) ?> resultado(s)</strong>
+                para "<strong><?= htmlspecialchars($q) ?></strong>"
+            </p>
+        </div>
 
-        <!-- Pedidos -->
+        <!-- Agendamentos (Pedidos) -->
         <?php if (!empty($pedidos)): ?>
-        <h2 class="text-lg font-bold mb-3 flex items-center gap-2">
-            <i class="fas fa-boxes-stacked text-[var(--primary)]"></i> Pedidos (<?= count($pedidos) ?>)
-        </h2>
+        <div class="mb-1">
+            <h2 class="text-xl font-bold mb-1 flex items-center gap-2">
+                <i class="fas fa-calendar-check text-blue-400"></i>
+                <span>Agendamentos</span>
+                <span class="text-sm font-normal text-gray-500">(Pedidos em Sistema)</span>
+            </h2>
+            <p class="text-xs text-gray-500 mb-4 ml-7">Pedidos que ainda estão em agendamento e podem estar ou não incluídos em mapas de entrega</p>
+        </div>
         <div class="space-y-4 mb-8">
             <?php foreach ($pedidos as $p):
                 [$stxt,$scls,$sico] = getStatusDisplay($p);
@@ -163,16 +171,19 @@ $status_cls    = ['agendado_vendedor'=>'bg-yellow-600','agendado_expedicao'=>'bg
             ?>
                 <div>
                     <a href="detalhes_pedido.php?id=<?= $p['id'] ?>&return_url=<?= urlencode($_SERVER['REQUEST_URI']) ?>"
-                       class="block bg-gray-800 border <?= $p['arquivado'] ? 'border-gray-600 opacity-70' : 'border-gray-700 hover:border-[var(--primary)]' ?> rounded-xl p-4 transition">
+                       class="block bg-gradient-to-r from-blue-900/30 to-blue-800/20 border border-blue-700/60 hover:border-blue-500 hover:from-blue-900/50 hover:to-blue-800/40 rounded-xl p-4 transition">
                         <div class="flex justify-between items-start gap-3">
                             <?php if ($p['arquivado']): ?>
-                            <span class="text-[10px] bg-gray-700 text-gray-400 px-2 py-0.5 rounded-full font-medium absolute">
+                            <span class="text-[10px] bg-gray-700 text-gray-400 px-2 py-0.5 rounded-full font-medium">
                                 <i class="fas fa-archive mr-1"></i>Arquivado
                             </span>
                             <?php endif; ?>
-                            <div>
-                                <p class="font-bold">#<?= htmlspecialchars($p['numero_pedido']) ?> — <?= htmlspecialchars($p['cliente_nome']) ?></p>
-                                <p class="text-gray-400 text-sm mt-1 flex flex-wrap gap-x-3">
+                            <div class="flex-1">
+                                <p class="font-bold text-lg">
+                                    <i class="fas fa-ticket text-blue-400 mr-2"></i>#<?= htmlspecialchars($p['numero_pedido']) ?>
+                                </p>
+                                <p class="text-blue-100 font-semibold mt-1"><?= htmlspecialchars($p['cliente_nome']) ?></p>
+                                <p class="text-gray-400 text-xs mt-2 flex flex-wrap gap-x-4 gap-y-1">
                                     <span><i class="fas fa-user mr-1"></i><?= htmlspecialchars($p['vendedor_nome'] ?? '—') ?></span>
                                     <span><i class="fas fa-route mr-1"></i><?= htmlspecialchars($p['rota_nome'] ?? '—') ?></span>
                                     <?php if ($p['data_fechamento']): ?>
@@ -180,7 +191,7 @@ $status_cls    = ['agendado_vendedor'=>'bg-yellow-600','agendado_expedicao'=>'bg
                                     <?php endif; ?>
                                 </p>
                             </div>
-                            <span class="px-3 py-1 rounded-full text-xs font-bold <?= $scls ?> shrink-0">
+                            <span class="px-3 py-1 rounded-full text-xs font-bold <?= $scls ?> shrink-0 whitespace-nowrap">
                                 <i class="fas <?= $sico ?> mr-1"></i><?= $stxt ?>
                             </span>
                         </div>
@@ -188,25 +199,27 @@ $status_cls    = ['agendado_vendedor'=>'bg-yellow-600','agendado_expedicao'=>'bg
 
                     <!-- Mapas contendo este pedido -->
                     <?php if (!empty($mapas_do_pedido)): ?>
-                    <div class="ml-4 mt-2 space-y-2">
+                    <div class="ml-6 mt-3 pt-3 border-t border-blue-800/40 space-y-2">
+                        <p class="text-xs text-blue-300 font-semibold mb-2"><i class="fas fa-location-dot mr-1"></i>Incluído em mapa(s):</p>
                         <?php foreach ($mapas_do_pedido as $m):
-                            $status_cor = $m['status'] === 'finalizado' ? 'border-green-700' : 'border-blue-700';
+                            $status_cor = $m['status'] === 'finalizado' ? 'border-green-600 bg-green-950/40' : 'border-green-700/60 bg-green-900/20';
+                            $status_badge = $m['status'] === 'finalizado' ? 'bg-green-700/50 text-green-300' : 'bg-green-700/30 text-green-200';
                         ?>
                         <a href="otif.php?modal_detalhes=<?= $m['mapa_id'] ?>"
-                           class="block bg-gray-900 border <?= $status_cor ?>/50 hover:<?= $status_cor ?> rounded-xl p-3 text-xs transition">
-                            <p class="text-gray-200 font-semibold">
-                                📍 Mapa #<?= htmlspecialchars($m['numero_mapa']) ?> — <?= htmlspecialchars($m['rota_nome'] ?? '—') ?>
-                            </p>
-                            <p class="text-gray-400 mt-0.5">
-                                <i class="fas fa-user mr-1"></i><?= htmlspecialchars($m['motorista_nome'] ?? '—') ?>
-                                <span class="text-gray-600 ml-2"><?= htmlspecialchars($m['placa'] ?? '') ?></span>
-                            </p>
-                            <p class="text-gray-500 mt-0.5 text-[11px]">
-                                <i class="fas fa-calendar-day mr-1"></i><?= $m['data_entrega'] ? date('d/m/Y', strtotime($m['data_entrega'])) : '—' ?>
-                                <span class="ml-2 px-2 py-0.5 rounded-full <?= $m['status'] === 'finalizado' ? 'bg-green-700/30 text-green-300' : 'bg-blue-700/30 text-blue-300' ?>">
-                                    <?= ucfirst($m['status']) ?>
-                                </span>
-                            </p>
+                           class="flex items-start gap-3 bg-gradient-to-r from-green-950/50 to-green-900/30 border <?= $status_cor ?> hover:from-green-900/60 hover:to-green-800/40 rounded-lg p-3 text-xs transition">
+                            <div class="flex-1">
+                                <p class="text-green-100 font-bold flex items-center gap-2">
+                                    <i class="fas fa-map text-green-400"></i>Mapa #<?= htmlspecialchars($m['numero_mapa']) ?>
+                                </p>
+                                <p class="text-gray-300 mt-0.5 text-[11px]">
+                                    <span class="block">→ <?= htmlspecialchars($m['rota_nome'] ?? '—') ?></span>
+                                    <span class="block mt-0.5"><i class="fas fa-user mr-1"></i><?= htmlspecialchars($m['motorista_nome'] ?? '—') ?> <span class="text-gray-600"><?= htmlspecialchars($m['placa'] ?? '') ?></span></span>
+                                    <span class="block mt-0.5"><i class="fas fa-calendar-day mr-1"></i><?= $m['data_entrega'] ? date('d/m/Y', strtotime($m['data_entrega'])) : '—' ?></span>
+                                </p>
+                            </div>
+                            <span class="px-2 py-0.5 rounded-full <?= $status_badge ?> font-semibold whitespace-nowrap text-[10px]">
+                                <?= ucfirst($m['status']) ?>
+                            </span>
                         </a>
                         <?php endforeach; ?>
                     </div>
@@ -310,12 +323,19 @@ $status_cls    = ['agendado_vendedor'=>'bg-yellow-600','agendado_expedicao'=>'bg
         </div>
 <?php endif; ?>
 
-        <!-- OTIF/Mapas -->
+        <!-- OTIF/Mapas SEPARAÇÃO CLARA -->
         <?php if (!empty($mapas)): ?>
-        <h2 class="text-base font-bold text-gray-300 mb-3 flex items-center gap-2 mt-6">
-            <i class="fas fa-chart-line text-green-400"></i> OTIF - Mapas (<?= count($mapas) ?>)
-        </h2>
-        <div class="space-y-2">
+        <div class="my-8 border-t-2 border-green-700/50 pt-8">
+            <div class="mb-2">
+                <h2 class="text-xl font-bold mb-1 flex items-center gap-2">
+                    <i class="fas fa-truck text-green-400"></i>
+                    <span>Mapas de Entrega (OTIF)</span>
+                    <span class="text-sm font-normal text-gray-500">(Rotas em Circulação)</span>
+                </h2>
+                <p class="text-xs text-gray-500 ml-7">Mapas que foram criados independentemente ou que receberam pedidos agendados</p>
+            </div>
+        </div>
+        <div class="space-y-2 mb-8">
         <?php foreach ($mapas as $m):
             $otif_pct = !empty($m['total_entregas']) && $m['total_entregas'] > 0
                 ? round((($m['total_entregas'] - ($m['total_divergencias'] ?? 0)) / $m['total_entregas']) * 100, 1)
@@ -325,26 +345,24 @@ $status_cls    = ['agendado_vendedor'=>'bg-yellow-600','agendado_expedicao'=>'bg
             $status_color = $m['status'] === 'finalizado' ? 'bg-green-700' : 'bg-blue-700';
         ?>
         <a href="/otif.php?modal_detalhes=<?= $m['id'] ?>"
-           class="block bg-gray-800 border border-gray-700 hover:border-green-600 rounded-xl p-4 transition">
+           class="block bg-gradient-to-r from-green-900/40 to-green-800/30 border border-green-700/60 hover:border-green-500 hover:from-green-900/60 hover:to-green-800/50 rounded-xl p-4 transition">
             <div class="flex justify-between items-start gap-3">
-                <div>
-                    <p class="font-bold text-sm">
-                        <span class="text-green-400 text-xs font-bold mr-2">[Mapa #<?= htmlspecialchars($m['numero_mapa']) ?>]</span>
-                        <?= htmlspecialchars($m['rota_nome'] ?? '—') ?>
+                <div class="flex-1">
+                    <p class="font-bold text-lg text-green-100 flex items-center gap-2">
+                        <i class="fas fa-map text-green-400"></i>Mapa #<?= htmlspecialchars($m['numero_mapa']) ?>
                     </p>
-                    <p class="text-gray-500 text-xs mt-1">
-                        <i class="fas fa-user mr-1"></i><?= htmlspecialchars($m['motorista_nome'] ?? '—') ?> —
-                        <i class="fas fa-weight mr-1"></i><?= number_format($m['peso_total_kg'] ?? 0, 0, ',', '.') ?> kg
-                    </p>
-                    <p class="text-gray-500 text-xs mt-0.5">
-                        <i class="fas fa-calendar mr-1"></i><?= $m['data_entrega'] ? date('d/m/Y', strtotime($m['data_entrega'])) : '—' ?>
+                    <p class="text-gray-200 font-semibold mt-1"><?= htmlspecialchars($m['rota_nome'] ?? '—') ?></p>
+                    <p class="text-gray-400 text-sm mt-2 space-y-0.5">
+                        <span class="block"><i class="fas fa-user mr-2"></i><?= htmlspecialchars($m['motorista_nome'] ?? '—') ?> <span class="text-gray-600">• <?= htmlspecialchars($m['motorista_placa'] ?? '') ?></span></span>
+                        <span class="block"><i class="fas fa-weight mr-2"></i><?= number_format($m['peso_total_kg'] ?? 0, 0, ',', '.') ?> kg <span class="text-gray-600">• R$ <?= number_format($m['valor_total'] ?? 0, 2, ',', '.') ?></span></span>
+                        <span class="block"><i class="fas fa-calendar-day mr-2"></i><?= $m['data_entrega'] ? date('d/m/Y', strtotime($m['data_entrega'])) : '—' ?> <span class="text-gray-600">• <?= $m['qtd_pedidos'] ?? 0 ?> pedidos</span></span>
                     </p>
                 </div>
-                <div class="text-right">
-                    <span class="text-xs font-bold px-2 py-1 rounded-full <?= $status_color ?> text-white block mb-2">
-                        <?= $status_display ?>
+                <div class="text-right shrink-0">
+                    <span class="text-xs font-bold px-3 py-1.5 rounded-full <?= $m['status'] === 'finalizado' ? 'bg-green-700 text-green-100' : 'bg-orange-700 text-orange-100' ?> block mb-2 whitespace-nowrap">
+                        <?= ucfirst(str_replace('_', ' ', $m['status'] ?? 'pendente')) ?>
                     </span>
-                    <span class="text-sm font-bold <?= $otif_color ?>">
+                    <span class="text-sm font-bold <?= $otif_color ?> block">
                         OTIF: <?= $otif_pct ?>%
                     </span>
                 </div>
