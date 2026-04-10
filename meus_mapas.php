@@ -47,7 +47,7 @@ include 'includes/header.php';
     <!-- Cabeçalho -->
     <div class="mb-6">
         <h1 class="text-3xl font-bold text-[var(--primary)] mb-2 flex items-center gap-2">
-            <i class="fas fa-truck"></i> Meus Mapas de Entrega
+            <i class="fas fa-truck"></i> Mapas de Entrega
         </h1>
         <p class="text-gray-400">Visualize os mapas de entrega e seus pedidos</p>
     </div>

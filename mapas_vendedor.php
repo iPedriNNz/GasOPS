@@ -1,9 +1,9 @@
 <?php
 /**
- * mapas_vendedor.php - Visualização read-only de mapa para vendedor
+ * mapas_vendedor.php - Detalhes do mapa de entrega para vendedor
  *
- * Mostra detalhes de um mapa: APENAS pedidos do vendedor logado
- * Não mostra: OTIF, % Frete, pedidos de outros vendedores
+ * Mostra todos os pedidos do mapa
+ * Não mostra: OTIF, % Frete, edição
  */
 require_once 'includes/config.php';
 
@@ -95,12 +95,12 @@ include 'includes/header.php';
         </div>
     </div>
 
-    <!-- Seus Pedidos -->
+    <!-- Pedidos no Mapa -->
     <div class="bg-gray-800 rounded-2xl p-6 border border-gray-700">
-        <h2 class="text-xl font-bold mb-4"><i class="fas fa-box mr-2 text-blue-400"></i>Seus Pedidos</h2>
+        <h2 class="text-xl font-bold mb-4"><i class="fas fa-box mr-2 text-blue-400"></i>Pedidos no Mapa</h2>
 
         <?php if (empty($pedidos)): ?>
-            <p class="text-gray-500 text-center py-8">Nenhum pedido seu neste mapa</p>
+            <p class="text-gray-500 text-center py-8">Nenhum pedido neste mapa</p>
         <?php else: ?>
             <div class="space-y-3">
                 <?php foreach ($pedidos as $p):

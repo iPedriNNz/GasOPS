@@ -57,7 +57,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
     $numero       = trim($_POST['numero_mapa']   ?? '');
     $rota_id      = (int)($_POST['rota_id']      ?? 0) ?: null;
     $motorista_id = (int)($_POST['motorista_id'] ?? 0) ?: null;
-    $data_e       = $_POST['data_entrega']       ?? date('Y-m-d');
+
+    // ── Lógica de data_entrega ────────────────────────────────────
+    // Se Pouso Alegre (rota_id = 2001) E checkbox "Entrega de Hoje" marcado
+    $entrega_mesmo_dia = 0;
+    if ($rota_id == 2001 && isset($_POST['entrega_mesmo_dia'])) {
+        $entrega_mesmo_dia = 1;
+        $data_e = date('Y-m-d');  // Entrega hoje
+    } else {
+        // D+1: entrega amanhã
+        $data_e = date('Y-m-d', strtotime('+1 day'));
+    }
+
     $peso         = (float)str_replace(',','.',($_POST['peso_total_kg'] ?? 0));
     $valor        = (float)str_replace(',','.',($_POST['valor_total']   ?? 0));
     $frete        = (float)str_replace(',','.',($_POST['valor_frete']   ?? 0));
@@ -83,15 +94,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
 
     if ($numero && $data_e) {
         if ($id_edit > 0) {
-            $pdo->prepare("UPDATE otif_mapas SET numero_mapa=?,rota_id=?,motorista_id=?,data_entrega=?,peso_total_kg=?,valor_total=?,valor_frete=?,observacoes=? WHERE id=?")
-                ->execute([$numero,$rota_id,$motorista_id,$data_e,$peso?:null,$valor?:null,$frete?:null,$obs,$id_edit]);
+            $pdo->prepare("UPDATE otif_mapas SET numero_mapa=?,rota_id=?,motorista_id=?,data_entrega=?,entrega_mesmo_dia=?,peso_total_kg=?,valor_total=?,valor_frete=?,observacoes=? WHERE id=?")
+                ->execute([$numero,$rota_id,$motorista_id,$data_e,$entrega_mesmo_dia,$peso?:null,$valor?:null,$frete?:null,$obs,$id_edit]);
             $pdo->prepare("DELETE FROM otif_mapa_pedidos WHERE mapa_id=?")->execute([$id_edit]);
             $mapa_id = $id_edit;
             audit($pdo,'otif_editar','otif_mapas',$id_edit,"Mapa #{$numero} editado");
             $_SESSION['toast'] = ['msg'=>"Mapa #{$numero} atualizado!",'type'=>'success'];
         } else {
-            $pdo->prepare("INSERT INTO otif_mapas (numero_mapa,rota_id,motorista_id,data_entrega,peso_total_kg,valor_total,valor_frete,observacoes,usuario_id,status,total_entregas,total_divergencias) VALUES (?,?,?,?,?,?,?,?,?,'em_aberto',0,0)")
-                ->execute([$numero,$rota_id,$motorista_id,$data_e,$peso?:null,$valor?:null,$frete?:null,$obs,$uid]);
+            $pdo->prepare("INSERT INTO otif_mapas (numero_mapa,rota_id,motorista_id,data_entrega,entrega_mesmo_dia,peso_total_kg,valor_total,valor_frete,observacoes,usuario_id,status,total_entregas,total_divergencias) VALUES (?,?,?,?,?,?,?,?,?,?,'em_aberto',0,0)")
+                ->execute([$numero,$rota_id,$motorista_id,$data_e,$entrega_mesmo_dia,$peso?:null,$valor?:null,$frete?:null,$obs,$uid]);
             $mapa_id = (int)$pdo->lastInsertId();
             audit($pdo,'otif_mapa','otif_mapas',$mapa_id,"Mapa #{$numero}");
             $_SESSION['toast'] = ['msg'=>"Mapa #{$numero} cadastrado!",'type'=>'success'];
@@ -586,9 +597,9 @@ include 'includes/header.php';
         <input type="hidden" name="salvar_mapa" value="1"><input type="hidden" name="id_edit" value="<?= $mapa_edit['id']??0 ?>">
         <div class="grid grid-cols-2 gap-3">
             <div><label class="block text-xs text-gray-400 mb-1">Nº do Mapa *</label><input type="text" name="numero_mapa" required value="<?= htmlspecialchars($mapa_edit['numero_mapa']??'') ?>" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none"></div>
-            <div><label class="block text-xs text-gray-400 mb-1">Data de Entrega *</label><input type="date" name="data_entrega" required value="<?= $mapa_edit['data_entrega']??date('Y-m-d') ?>" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none"></div>
+            <div id="rota-pouso-alegre-wrapper" class="hidden"><label class="block text-xs text-gray-400 mb-1"><input type="checkbox" name="entrega_mesmo_dia" id="entrega_mesmo_dia" <?= ($mapa_edit['entrega_mesmo_dia']??0)==1?'checked':'' ?> class="w-4 h-4 rounded"> Entrega de Hoje (Pouso Alegre)</label></div>
             <div><label class="block text-xs text-gray-400 mb-1">Rota</label>
-                <select name="rota_id" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
+                <select name="rota_id" id="campo-rota" onchange="atualizarCheckboxPouso()" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
                     <option value="">— Selecione —</option>
                     <?php foreach ($rotas_f as $r): ?><option value="<?= $r['id'] ?>" <?= ($mapa_edit['rota_id']??0)==$r['id']?'selected':'' ?>><?= htmlspecialchars($r['nome']) ?></option><?php endforeach; ?>
                 </select></div>
@@ -1264,6 +1275,21 @@ function impConfirmar(){
     document.getElementById('ifs-pedidos-json').value=JSON.stringify(_impPedidos.map(p=>({num:p.num,cliente:p.cliente||null,valor:p.valor!==undefined?p.valor:null})));
     document.getElementById('imp-form-submit').submit();
 }
+// ── Mostrar/Esconder checkbox "Entrega de Hoje" conforme rota ────
+function atualizarCheckboxPouso(){
+    const rotaSelect = document.getElementById('campo-rota');
+    const pousoWrapper = document.getElementById('rota-pouso-alegre-wrapper');
+    const entregaCheckbox = document.getElementById('entrega_mesmo_dia');
+
+    if(rotaSelect.value == 2001){
+        pousoWrapper.classList.remove('hidden');
+    } else {
+        pousoWrapper.classList.add('hidden');
+        entregaCheckbox.checked = false;
+    }
+}
+// Atualizar na carga da página
+document.addEventListener('DOMContentLoaded', atualizarCheckboxPouso);
 </script>
 
 <?php include 'includes/footer.php'; ?>
