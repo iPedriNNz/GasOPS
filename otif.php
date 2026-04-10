@@ -19,6 +19,16 @@ function calcFinalizacao(string $data_entrega): string {
     return date('Y-m-d', strtotime($data_entrega . ' +1 day'));
 }
 
+// ── Calcular data de entrega: próximo dia útil (segunda se fim de semana) ────
+function calcDataEntrega(string $data_mapa): string {
+    $dow = (int)date('N', strtotime($data_mapa));
+    // N: 1=segunda, 2=terça, ..., 5=sexta, 6=sábado, 7=domingo
+    if ($dow === 5) return date('Y-m-d', strtotime($data_mapa . ' +3 days')); // sexta → segunda
+    if ($dow === 6) return date('Y-m-d', strtotime($data_mapa . ' +2 days')); // sábado → segunda
+    if ($dow === 7) return date('Y-m-d', strtotime($data_mapa . ' +1 day'));  // domingo → segunda
+    return date('Y-m-d', strtotime($data_mapa . ' +1 day')); // outro dia → próximo dia
+}
+
 try {
     $mv = $pdo->query("SELECT id, data_entrega FROM otif_mapas WHERE status='em_aberto' AND data_entrega IS NOT NULL")->fetchAll();
     foreach ($mv as $m) {
@@ -64,10 +74,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
     $entrega_mesmo_dia = 0;
     if ($rota_id == 10 && isset($_POST['entrega_mesmo_dia'])) {
         $entrega_mesmo_dia = 1;
-        $data_e = $data_mapa;  // Entrega no mesmo dia
+        $data_e = $data_mapa;  // Entrega no mesmo dia (apenas Pouso Alegre)
     } else {
-        // D+1: entrega amanhã (baseado na data do mapa)
-        $data_e = date('Y-m-d', strtotime($data_mapa . ' +1 day'));
+        // Calcular próximo dia útil (não entrega em fim de semana)
+        $data_e = calcDataEntrega($data_mapa);
     }
 
     $peso         = (float)str_replace(',','.',($_POST['peso_total_kg'] ?? 0));
