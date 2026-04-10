@@ -251,7 +251,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_diverg']) && $
                 ->execute([$td,$td?($ob?:null):null,$td?$mid_mot:null,$pid,$mid]);
             if ($td) { if ($mid_mot) $div_insert->execute([$mid,$mid_mot,null]); elseif ($ob) $div_insert->execute([$mid,null,$ob]); $ndiv++; }
         }
-        $ntot = (int)$pdo->query("SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id={$mid}")->fetchColumn();
+        $ntot_result = $pdo->prepare("SELECT COUNT(*) as cnt FROM otif_mapa_pedidos WHERE mapa_id=?");
+        $ntot_result->execute([$mid]);
+        $ntot = (int)$ntot_result->fetchColumn();
         $pdo->prepare("UPDATE otif_mapas SET total_divergencias=?,total_entregas=? WHERE id=?")->execute([$ndiv,$ntot,$mid]);
         audit($pdo,'otif_diverg','otif_mapas',$mid,"Divergências atualizadas");
         $_SESSION['toast'] = ['msg'=>'Divergências salvas.','type'=>'success'];
