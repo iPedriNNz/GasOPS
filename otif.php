@@ -12,6 +12,21 @@ $is_admin = $role === 'admin';
 $is_edit  = in_array($role, ['admin','expedicao']);
 $uid      = $_SESSION['user_id'];
 
+// ── Carregar mapa para EDIÇÃO (antes de processar POST) ──────────
+$mapa_edit = null;
+$pedidos_edit = [];
+$hid_id   = (int)($_POST['id_edit'] ?? $_GET['editar'] ?? 0);
+if ($hid_id > 0) {
+    $st = $pdo->prepare("SELECT m.*,mt.placa AS motorista_placa FROM otif_mapas m LEFT JOIN motoristas mt ON m.motorista_id=mt.id WHERE m.id=?");
+    $st->execute([$hid_id]);
+    $mapa_edit = $st->fetch();
+    if ($mapa_edit) {
+        $pe = $pdo->prepare("SELECT * FROM otif_mapa_pedidos WHERE mapa_id=? ORDER BY id");
+        $pe->execute([$mapa_edit['id']]);
+        $pedidos_edit = $pe->fetchAll();
+    }
+}
+
 function calcFinalizacao(string $data_entrega): string {
     $dow = (int)date('N', strtotime($data_entrega));
     if ($dow === 5) return date('Y-m-d', strtotime($data_entrega . ' +3 days'));
@@ -305,12 +320,6 @@ try { $rotas_f   = $pdo->query("SELECT id, nome FROM rotas ORDER BY nome")->fetc
 try { $motores_f = $pdo->query("SELECT id, nome, placa FROM motoristas WHERE ativo=1 ORDER BY nome")->fetchAll(); } catch(Exception $e){$motores_f=[];}
 try { $motivos_f = $pdo->query("SELECT id, nome FROM otif_motivos_divergencia WHERE ativo=1 ORDER BY nome")->fetchAll(); } catch(Exception $e){$motivos_f=[];}
 
-$mapa_edit = null; $pedidos_edit = [];
-if (isset($_GET['editar']) && is_numeric($_GET['editar'])) {
-    $st = $pdo->prepare("SELECT m.*,mt.placa AS motorista_placa FROM otif_mapas m LEFT JOIN motoristas mt ON m.motorista_id=mt.id WHERE m.id=?");
-    $st->execute([(int)$_GET['editar']]); $mapa_edit = $st->fetch();
-    if ($mapa_edit) { $pe = $pdo->prepare("SELECT * FROM otif_mapa_pedidos WHERE mapa_id=? ORDER BY id"); $pe->execute([$mapa_edit['id']]); $pedidos_edit = $pe->fetchAll(); }
-}
 $mapa_div_id = (isset($_GET['divergencias']) && is_numeric($_GET['divergencias'])) ? (int)$_GET['divergencias'] : 0;
 $qs_base = http_build_query(array_filter(['range'=>$range,'ini'=>($_GET['ini']??''),'fim'=>($_GET['fim']??''),'rota'=>$rota_f?:null,'status'=>$status_f!=='todos'?$status_f:null,'q'=>$busca?:null,'pesquisa_geral'=>$pesquisa_geral?'1':null]));
 
