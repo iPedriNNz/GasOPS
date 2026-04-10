@@ -29,6 +29,10 @@ $busca  = trim($_GET['busca'] ?? '');
 $bwhere = $busca ? "AND (p.numero_pedido LIKE ? OR p.cliente_nome LIKE ?)" : "";
 $params = $busca ? ["%$busca%", "%$busca%"] : [];
 
+// ── Abas: Ativos / Finalizados ────────────────────────────────
+$aba_ativa = $_GET['aba'] ?? 'ativos';
+$arquivado_where = $aba_ativa === 'finalizados' ? "AND p.arquivado = 1" : "AND p.arquivado = 0";
+
 $pedidos = $pdo->prepare("
     SELECT p.*, r.nome AS rota_nome,
            u.nome AS vendedor_nome, u.apelido AS vendedor_apelido,
@@ -36,7 +40,7 @@ $pedidos = $pdo->prepare("
     FROM pedidos p
     LEFT JOIN rotas r ON p.rota_id = r.id
     LEFT JOIN usuarios u ON p.vendedor_id = u.id
-    WHERE p.arquivado = 0 $where $bwhere
+    WHERE 1=1 $arquivado_where $where $bwhere
     ORDER BY
         CASE WHEN p.data_fechamento IS NOT NULL AND p.data_fechamento != '0000-00-00'
                   AND p.data_fechamento < CURDATE()
@@ -121,6 +125,21 @@ foreach ($pedidos as $p) {
         <h1 class="text-3xl font-bold text-[var(--primary)] mb-3">
             <?= $role === 'vendedor' ? 'Meus Agendamentos' : 'Todos os Agendamentos' ?>
         </h1>
+
+        <!-- Abas: Ativos / Finalizados -->
+        <?php if ($role === 'vendedor'): ?>
+        <div class="flex gap-2 mb-4 border-b border-gray-700">
+            <a href="?aba=ativos<?= $busca ? '&busca=' . urlencode($busca) : '' ?>"
+               class="px-4 py-2 font-bold transition <?= $aba_ativa === 'ativos' ? 'text-[var(--primary)] border-b-2 border-[var(--primary)]' : 'text-gray-400 hover:text-gray-300' ?>">
+                <i class="fas fa-list-check mr-2"></i>Ativos
+            </a>
+            <a href="?aba=finalizados<?= $busca ? '&busca=' . urlencode($busca) : '' ?>"
+               class="px-4 py-2 font-bold transition <?= $aba_ativa === 'finalizados' ? 'text-[var(--primary)] border-b-2 border-[var(--primary)]' : 'text-gray-400 hover:text-gray-300' ?>">
+                <i class="fas fa-check-circle mr-2"></i>Finalizados
+            </a>
+        </div>
+        <?php endif; ?>
+
         <!-- Filtros por status — BUG CORRIGIDO: contadores agora mapeiam corretamente -->
         <div class="flex flex-wrap gap-2" id="filtro-legenda">
             <?php

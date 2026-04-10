@@ -70,8 +70,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['comentario'])) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_obs_vendedor'])) {
     if ($role === 'vendedor' && $pedido['vendedor_id'] == $_SESSION['user_id']) {
         $obs = trim($_POST['observacoes'] ?? '');
-        $pdo->prepare("UPDATE pedidos SET observacoes=? WHERE id=?")
-            ->execute([$obs, $id]);
+        $data_fech = trim($_POST['data_fechamento'] ?? '');
+
+        // Atualizar pedido
+        $pdo->prepare("UPDATE pedidos SET observacoes=?, data_fechamento=? WHERE id=?")
+            ->execute([$obs, $data_fech ?: null, $id]);
+
+        // Enviar notificação para admin + expedicao
+        $admin_expedicao = $pdo->query("SELECT id FROM usuarios WHERE role IN('admin','expedicao')")->fetchAll();
+        $msg = "Vendedor {$_SESSION['user_nome']} editou pedido #{$pedido['numero_pedido']}";
+        if ($data_fech) $msg .= " - data agora é " . date('d/m/Y', strtotime($data_fech));
+        foreach ($admin_expedicao as $dest) {
+            $pdo->prepare("INSERT INTO notificacoes (usuario_id, mensagem, pedido_id) VALUES (?, ?, ?)")
+                ->execute([$dest['id'], $msg, $id]);
+        }
+
         $_SESSION['toast'] = ['msg' => 'Observação salva com sucesso!', 'type' => 'success'];
     }
     header('Location: ' . $_SERVER['REQUEST_URI']); exit;
@@ -98,6 +111,19 @@ $comentarios = $pdo->prepare("
 ");
 $comentarios->execute([$id]);
 $comentarios = $comentarios->fetchAll(PDO::FETCH_ASSOC);
+
+// Buscar se pedido está em algum mapa
+$mapa_info = $pdo->prepare("
+    SELECT m.id, m.numero_mapa, m.data_entrega, m.rota_id, m.motorista_id,
+           rt.nome AS rota_nome, mt.nome AS motorista_nome, mt.placa
+    FROM otif_mapas m
+    LEFT JOIN rotas rt ON m.rota_id = rt.id
+    LEFT JOIN motoristas mt ON m.motorista_id = mt.id
+    WHERE m.id = (SELECT mapa_id FROM otif_mapa_pedidos WHERE numero_pedido = ? LIMIT 1)
+    LIMIT 1
+");
+$mapa_info->execute([$pedido['numero_pedido']]);
+$mapa = $mapa_info->fetch(PDO::FETCH_ASSOC);
 
 [$stxt, $scls, $sico] = getStatusDisplay($pedido);
 ?>
@@ -205,6 +231,49 @@ $comentarios = $comentarios->fetchAll(PDO::FETCH_ASSOC);
                 <i class="fas fa-arrow-left mr-2"></i>Voltar
             </a>
         </div>
+    </div>
+
+    <!-- 📍 Localização no Mapa -->
+    <div class="bg-gray-800 rounded-2xl p-6 border border-gray-700 mb-6">
+        <h2 class="text-lg font-bold mb-4"><i class="fas fa-map-location-dot mr-2 text-blue-400"></i>Localização no Mapa</h2>
+        <?php if ($mapa): ?>
+            <a href="mapas_vendedor.php?id=<?= $mapa['id'] ?>" class="block group hover:opacity-90 transition">
+                <div class="bg-blue-900/20 border border-blue-700/40 rounded-xl p-5 group-hover:border-blue-500/60">
+                    <div class="flex justify-between items-start mb-3">
+                        <div>
+                            <p class="text-sm text-gray-400 mb-1">Mapa Número</p>
+                            <p class="text-2xl font-bold text-blue-400 group-hover:text-blue-300">#<?= htmlspecialchars($mapa['numero_mapa']) ?></p>
+                        </div>
+                        <span class="px-3 py-1 bg-blue-700/50 text-blue-300 text-xs font-bold rounded-lg">
+                            <i class="fas fa-arrow-right mr-1"></i>Ver Detalhes
+                        </span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4 pt-3 border-t border-blue-700/30">
+                        <div>
+                            <p class="text-xs text-gray-500 mb-1">Data de Entrega</p>
+                            <p class="font-bold text-gray-300"><?= date('d/m/Y', strtotime($mapa['data_entrega'])) ?></p>
+                        </div>
+                        <div>
+                            <p class="text-xs text-gray-500 mb-1">Motorista</p>
+                            <p class="font-bold text-gray-300"><?= htmlspecialchars($mapa['motorista_nome']) ?> <span class="text-gray-500"><?= htmlspecialchars($mapa['placa']) ?></span></p>
+                        </div>
+                        <div>
+                            <p class="text-xs text-gray-500 mb-1">Rota</p>
+                            <p class="font-bold text-gray-300"><?= htmlspecialchars($mapa['rota_nome'] ?? '—') ?></p>
+                        </div>
+                        <div>
+                            <p class="text-xs text-gray-500 mb-1">Status</p>
+                            <p class="font-bold text-green-400">🚚 Em Entrega</p>
+                        </div>
+                    </div>
+                </div>
+            </a>
+        <?php else: ?>
+            <div class="bg-gray-900 rounded-xl p-5 border border-gray-700 text-center">
+                <i class="fas fa-inbox text-3xl text-gray-600 mb-3"></i>
+                <p class="text-gray-400">Ainda não foi incluído em um mapa</p>
+            </div>
+        <?php endif; ?>
     </div>
 
     <!-- Comentários -->

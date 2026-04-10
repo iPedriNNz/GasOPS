@@ -24,6 +24,8 @@ $role    = $_SESSION['role'];
 $user_id = $_SESSION['user_id'];
 if ($id <= 0) { header('Location: pedidos_corte.php'); exit; }
 
+$return_url = $_GET['return_url'] ?? 'pedidos_corte.php';
+
 $is_admin = $role === 'admin';
 $is_exped = $role === 'expedicao';
 $is_vend  = $role === 'vendedor';
@@ -418,6 +420,12 @@ include 'includes/header.php';
             </div>
             <h1 class="text-2xl font-black text-white">#<?= htmlspecialchars($c['numero_pedido']) ?></h1>
             <p class="text-gray-400"><?= htmlspecialchars($c['cliente_nome']) ?></p>
+        </div>
+        <div class="text-right">
+            <a href="<?= htmlspecialchars($return_url) ?>"
+               class="text-gray-400 hover:text-white flex items-center gap-2 text-sm transition">
+                <i class="fas fa-arrow-left"></i> Voltar
+            </a>
         </div>
         <div class="flex flex-wrap gap-2">
             <?php if (in_array($c['status'], ['liberado_carregamento','agendado','em_rota'])

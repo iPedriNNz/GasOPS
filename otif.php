@@ -109,6 +109,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
         $cnt = count($pedidos_arr);
         if ($cnt > 0) $pdo->prepare("UPDATE otif_mapas SET total_entregas=? WHERE id=?")->execute([$cnt,$mapa_id]);
 
+        // ── Notificar vendedores que pedidos entraram no mapa ────
+        try {
+            // Buscar nome do motorista
+            $motorista_name = '—';
+            if ($motorista_id) {
+                $mt_stmt = $pdo->prepare("SELECT nome FROM motoristas WHERE id=?");
+                $mt_stmt->execute([$motorista_id]);
+                $mt_row = $mt_stmt->fetch(PDO::FETCH_ASSOC);
+                $motorista_name = $mt_row['nome'] ?? '—';
+            }
+
+            // Para cada pedido inserido, buscar vendedor e enviar notificação
+            if (!empty($pedidos_arr)) {
+                $placeholders = implode(',', array_fill(0, count($pedidos_arr), '?'));
+                $vendor_stmt = $pdo->prepare("
+                    SELECT DISTINCT numero_pedido, vendedor_id, status
+                    FROM pedidos
+                    WHERE numero_pedido IN ($placeholders)
+                ");
+                $vendor_stmt->execute($pedidos_arr);
+                $vendors_data = $vendor_stmt->fetchAll(PDO::FETCH_ASSOC);
+
+                foreach ($vendors_data as $vd) {
+                    // Só notifica se o pedido está em agendamento
+                    if (in_array($vd['status'], ['agendado_vendedor', 'agendado_expedicao']) && $vd['vendedor_id']) {
+                        $msg = "Seu pedido #{$vd['numero_pedido']} entrou no mapa #{$numero} com motorista {$motorista_name}";
+                        $pdo->prepare("INSERT INTO notificacoes (usuario_id, mensagem, pedido_id) VALUES (?, ?, (SELECT id FROM pedidos WHERE numero_pedido=? LIMIT 1))")
+                            ->execute([$vd['vendedor_id'], $msg, $vd['numero_pedido']]);
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            // Silenciosamente falha se não conseguir enviar notificação
+            error_log("[otif_notificacao] " . $e->getMessage());
+        }
+
         // ── Atualizar precedência de roteirização ─────────────────
         // Só processa se a rota foi informada e há pedidos com cliente
         if ($rota_id && !empty($pedidos_enrich)) {
