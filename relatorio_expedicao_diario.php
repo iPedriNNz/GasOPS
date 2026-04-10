@@ -17,6 +17,42 @@ if (!isset($_SESSION['user_id']) || !in_array($_SESSION['role'], ['admin','exped
     header('Location: index.php'); exit;
 }
 
+// ════════════════════════════════════════════════════════════════
+// FUNÇÕES AUXILIARES
+// ════════════════════════════════════════════════════════════════
+
+// Calcular próximo dia útil (segunda-sexta)
+function calcularProximoDiaUtil(string $data_base): string {
+    $ts = strtotime($data_base);
+    $prox_dia = strtotime('+1 day', $ts);
+    $dow = (int)date('N', $prox_dia);
+
+    // Se for sábado (6), pula para segunda (adiciona 2 dias)
+    if ($dow === 6) {
+        $prox_dia = strtotime('+2 days', $prox_dia);
+    }
+    // Se for domingo (7), pula para segunda (adiciona 1 dia)
+    elseif ($dow === 7) {
+        $prox_dia = strtotime('+1 day', $prox_dia);
+    }
+
+    return date('Y-m-d', $prox_dia);
+}
+
+// Helper para data projetada de entrega
+function calcularDataProjetada(string $data_fechamento): string {
+    $prox_util = calcularProximoDiaUtil($data_fechamento);
+
+    global $DIAS_SEMANA_ABREV;
+    $dia = date('d/m', strtotime($prox_util));
+    $dia_semana = $DIAS_SEMANA_ABREV[date('l', strtotime($prox_util))] ?? date('D', strtotime($prox_util));
+
+    return $dia . ' ' . $dia_semana;
+}
+
+// ════════════════════════════════════════════════════════════════
+// INICIALIZAÇÃO E QUERIES
+// ════════════════════════════════════════════════════════════════
 $data_sel = $_GET['data'] ?? date('Y-m-d');
 $data_sel = preg_match('/^\d{4}-\d{2}-\d{2}$/', $data_sel) ? $data_sel : date('Y-m-d');
 $periodo_tipo = $_GET['periodo'] ?? 'dia';
@@ -28,6 +64,9 @@ $is_hoje  = $data_sel === date('Y-m-d');
 $dow      = (int)date('N', strtotime($data_sel));
 $sem_ini  = date('Y-m-d', strtotime($data_sel.' -'.($dow-1).' days'));
 $sem_fim  = date('Y-m-d', strtotime($sem_ini.' +6 days'));
+
+// Calcular próximo dia útil para mostrar nos mapas/pedidos em rota
+$prox_dia_util = calcularProximoDiaUtil($data_sel);
 
 $periodo_range = getPeriodoDatas($periodo_tipo, $data_sel);
 $data_range_ini = $periodo_range['inicio'];
@@ -169,7 +208,7 @@ $mapas_dia = $pdo->prepare("
     ORDER BY m.created_at
 ");
 try {
-    $mapas_dia->execute([$data_sel]);
+    $mapas_dia->execute([$prox_dia_util]);
     $mapas_dia = $mapas_dia->fetchAll();
 } catch (Throwable $e) {
     $mapas_dia2 = $pdo->prepare("
@@ -182,7 +221,7 @@ try {
         WHERE m.data_entrega = ?
         ORDER BY m.created_at
     ");
-    $mapas_dia2->execute([$data_sel]);
+    $mapas_dia2->execute([$prox_dia_util]);
     $mapas_dia = $mapas_dia2->fetchAll();
 }
 
@@ -213,16 +252,18 @@ $diverg_d1 = $diverg_anterior['diverg'] ?? 0;
 $entrega_d1 = $diverg_anterior['entregas'] ?? 0;
 
 // ── 6. META DE TONS SEMANAIS (seg-sex) ────────────────────────
+// Usa created_at (data de cadastro) porque queremos registrar quando o mapa foi DECIDIDO
+// Mesmo que seja entregue mais tarde (ex: sexta→segunda)
 $semana_dados = $pdo->prepare("
     SELECT
-        data_entrega,
+        DATE(created_at) AS data_cadastro,
         SUM(total_entregas) AS entregas,
         SUM(total_divergencias) AS diverg,
         COALESCE(SUM(peso_total_kg),0) AS peso_kg
     FROM otif_mapas
-    WHERE data_entrega BETWEEN ? AND ?
-    GROUP BY data_entrega
-    ORDER BY data_entrega
+    WHERE DATE(created_at) BETWEEN ? AND ?
+    GROUP BY DATE(created_at)
+    ORDER BY DATE(created_at)
 ");
 $semana_dados->execute([$sem_ini, date('Y-m-d', strtotime($sem_ini.' +4 days'))]);
 $semana_dados = $semana_dados->fetchAll();
@@ -230,10 +271,10 @@ $semana_dados = $semana_dados->fetchAll();
 $meta_total_tons = 200;
 $dias_uteis = 5;
 
-// Calcular realizado de cada dia da semana
+// Calcular realizado de cada dia da semana (usando data de cadastro)
 $realizado_por_dia = [];
 foreach ($semana_dados as $dia) {
-    $realizado_por_dia[$dia['data_entrega']] = round($dia['peso_kg'] / 1000, 2);
+    $realizado_por_dia[$dia['data_cadastro']] = round($dia['peso_kg'] / 1000, 2);
 }
 
 // Calcular total acumulado até HOJE (inclusive)
@@ -269,23 +310,6 @@ foreach ($canc_rows as $cr) {
         $cnt_canc['finalizados']++;
         $cnt_canc['valor'] += (float)$cr['valor_pedido'];
     }
-}
-
-// ── Helper para data projetada de entrega ──────────────────────
-function calcularDataProjetada(string $data_fechamento): string {
-    $ts = strtotime($data_fechamento);
-    $prox_dia = strtotime('+1 day', $ts);
-    $dow = (int)date('N', $prox_dia);
-
-    // Se for sábado (6) ou domingo (7), pula para segunda (adiciona mais 1 ou 2 dias)
-    if ($dow === 6) $prox_dia = strtotime('+2 days', $ts);
-    elseif ($dow === 7) $prox_dia = strtotime('+1 day', $ts);
-
-    global $DIAS_SEMANA_ABREV;
-    $dia = date('d/m', $prox_dia);
-    $dia_semana = $DIAS_SEMANA_ABREV[date('l', $prox_dia)] ?? date('D', $prox_dia);
-
-    return $dia . ' ' . $dia_semana;
 }
 
 function statusCorte(string $s): string {
@@ -842,7 +866,7 @@ include 'includes/header.php'; ?>
 
         <?php if (!empty($pedidos_em_rota_hoje)): ?>
         <div>
-            <h3 class="text-sm font-bold text-gray-300 mb-2"><i class="fas fa-calendar-day mr-1 text-[var(--primary)]"></i>Pedidos em Rota - Data Projetada de Entrega: Amanhã (<?= count($pedidos_em_rota_hoje) ?>)</h3>
+            <h3 class="text-sm font-bold text-gray-300 mb-2"><i class="fas fa-calendar-day mr-1 text-[var(--primary)]"></i>Pedidos em Rota - Data Projetada de Entrega: <?= date('d/m (D)', strtotime($prox_dia_util)) ?> (<?= count($pedidos_em_rota_hoje) ?>)</h3>
             <div class="overflow-x-auto"><table class="w-full text-sm">
                 <thead class="bg-gray-700/60 text-xs text-gray-400">
                     <tr><th class="p-2.5 text-left">Nº Pedido</th><th class="p-2.5 text-left">Cliente</th><th class="p-2.5 text-left">Rota</th><th class="p-2.5 text-left">Vendedor</th><th class="p-2.5 text-center">Entrega Projetada</th></tr>
@@ -866,7 +890,7 @@ include 'includes/header.php'; ?>
 
 <div class="bg-gray-800 border border-gray-700 rounded-2xl overflow-hidden mb-6">
     <div class="px-5 py-4 border-b border-gray-700 flex justify-between items-center">
-        <h2 class="font-bold text-lg flex items-center gap-2"><i class="fas fa-map-marked-alt text-emerald-400"></i> Mapas OTIF e Meta de Tons</h2>
+        <h2 class="font-bold text-lg flex items-center gap-2"><i class="fas fa-map-marked-alt text-emerald-400"></i> Mapas OTIF para <?= date('d/m (D)', strtotime($prox_dia_util)) ?></h2>
         <a href="?data=<?= $data_sel ?>&pdf=otif" target="_blank"
            class="text-xs bg-red-800 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg font-bold transition flex items-center gap-1">
             <i class="fas fa-file-pdf"></i> PDF
@@ -965,7 +989,6 @@ include 'includes/header.php'; ?>
         <p class="text-gray-600 text-sm italic">Nenhum mapa OTIF registrado neste dia.</p>
         <?php endif; ?>
 
-        <div>
             <h3 class="text-sm font-bold text-gray-300 mb-3 flex items-center gap-2">
                 <i class="fas fa-chart-bar text-[var(--primary)]"></i>
                 Meta de Tons Semanais (Seg-Sex) — <?= date('d/m', strtotime($sem_ini)) ?> a <?= date('d/m', strtotime(date('Y-m-d', strtotime($sem_ini.' +4 days')))) ?>
