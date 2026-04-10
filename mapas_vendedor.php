@@ -35,16 +35,14 @@ if (!$mapa) die("Mapa não encontrado.");
 $pedidos_stmt = $pdo->prepare("
     SELECT mp.id, mp.numero_pedido, mp.cliente_nome, mp.valor_pedido, mp.tem_divergencia,
            p.vendedor_id, p.status AS pedido_status,
-           md.motivo_outro, om.nome AS motivo_nome,
-           COUNT(CASE WHEN md.mapa_id = ? THEN 1 END) AS tem_div_registro
+           mp.obs_divergencia, om.nome AS motivo_nome
     FROM otif_mapa_pedidos mp
     LEFT JOIN pedidos p ON mp.numero_pedido = p.numero_pedido
-    LEFT JOIN otif_mapa_divergencias md ON md.mapa_id = ? AND md.numero_pedido = mp.numero_pedido
-    LEFT JOIN otif_motivos_divergencia om ON md.motivo_id = om.id
+    LEFT JOIN otif_motivos_divergencia om ON mp.motivo_id = om.id
     WHERE mp.mapa_id = ? AND p.vendedor_id = ?
     ORDER BY mp.numero_pedido
 ");
-$pedidos_stmt->execute([$mapa_id, $mapa_id, $mapa_id, $uid]);
+$pedidos_stmt->execute([$mapa_id, $uid]);
 $pedidos = $pedidos_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Se não tem pedidos do vendedor neste mapa, rejeitar

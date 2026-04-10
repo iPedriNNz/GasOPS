@@ -19,7 +19,7 @@ $resultado = null;
 $tipo_resultado = null;  // 'mapa' ou 'agendamento' ou null
 
 if (strlen($q) >= 2) {
-    // 1. Buscar se está em algum mapa
+    // 1. Buscar se está em algum mapa E se o vendedor tem pedidos naquele mapa
     $mapa_stmt = $pdo->prepare("
         SELECT m.id, m.numero_mapa, m.data_entrega, mt.nome AS motorista, mt.placa, r.nome AS rota,
                COUNT(mp.id) AS qtd_pedidos
@@ -34,10 +34,26 @@ if (strlen($q) >= 2) {
     $mapa_stmt->execute([$q]);
     $mapa = $mapa_stmt->fetch(PDO::FETCH_ASSOC);
 
+    // Validar que o vendedor tem pedidos naquele mapa
     if ($mapa) {
-        $resultado = $mapa;
-        $tipo_resultado = 'mapa';
-    } else {
+        $vendor_check = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM otif_mapa_pedidos mp
+            JOIN pedidos p ON mp.numero_pedido = p.numero_pedido
+            WHERE mp.mapa_id = ? AND p.vendedor_id = ?
+        ");
+        $vendor_check->execute([$mapa['id'], $uid]);
+        $tem_pedidos_no_mapa = (int)$vendor_check->fetchColumn() > 0;
+
+        if ($tem_pedidos_no_mapa) {
+            $resultado = $mapa;
+            $tipo_resultado = 'mapa';
+        } else {
+            $mapa = null;
+        }
+    }
+
+    if (!$mapa) {
         // 2. Se não está em mapa, buscar agendamento/corte do vendedor
         $agen_stmt = $pdo->prepare("
             SELECT 'agendamento' AS tipo, p.id, p.numero_pedido, p.cliente_nome, p.status,
