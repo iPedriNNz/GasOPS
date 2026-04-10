@@ -72,7 +72,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
     // Se Pouso Alegre (rota_id = 10) E checkbox "Entrega de Hoje" marcado
     $data_mapa = $_POST['data_mapa_criacao'] ?? date('Y-m-d');
     $entrega_mesmo_dia = 0;
-    if ($rota_id == 10 && isset($_POST['entrega_mesmo_dia'])) {
+
+    // Na EDIÇÃO, usar a data_entrega original (não recalcular)
+    if ($id_edit > 0 && isset($mapa_edit) && $mapa_edit) {
+        $data_e = $mapa_edit['data_entrega'];
+        $entrega_mesmo_dia = (int)$mapa_edit['entrega_mesmo_dia'];
+    }
+    // Na CRIAÇÃO, calcular data_entrega baseado em data_mapa_criacao
+    elseif ($rota_id == 10 && isset($_POST['entrega_mesmo_dia'])) {
         $entrega_mesmo_dia = 1;
         $data_e = $data_mapa;  // Entrega no mesmo dia (apenas Pouso Alegre)
     } else {
