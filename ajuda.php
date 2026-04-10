@@ -141,12 +141,24 @@ include 'includes/header.php';
                 <span class="icon bg-blue-900/40 text-blue-400"><i class="fas fa-boxes-stacked"></i></span>
                 Agendamentos
             </button>
+            <button class="help-tab-btn" onclick="helpTab('busca_adm', this)">
+                <span class="icon bg-cyan-900/40 text-cyan-400"><i class="fas fa-search"></i></span>
+                Busca Inteligente
+            </button>
             <?php endif; ?>
 
             <?php if ($role === 'vendedor'): ?>
             <button class="help-tab-btn" onclick="helpTab('vendedor_ag', this)">
                 <span class="icon bg-emerald-900/40 text-emerald-400"><i class="fas fa-list"></i></span>
                 Meus Agendamentos
+            </button>
+            <button class="help-tab-btn" onclick="helpTab('vendedor_mapas', this)">
+                <span class="icon bg-green-900/40 text-green-400"><i class="fas fa-truck"></i></span>
+                Mapas de Entrega
+            </button>
+            <button class="help-tab-btn" onclick="helpTab('vendedor_busca', this)">
+                <span class="icon bg-blue-900/40 text-blue-400"><i class="fas fa-search"></i></span>
+                Buscar Pedido
             </button>
             <?php endif; ?>
 
@@ -688,6 +700,52 @@ include 'includes/header.php';
             </div>
         </div>
         <?php endif; ?>
+
+        <!-- ── BUSCA INTELIGENTE (Admin/Expedição) ──────────── -->
+        <div id="help-busca_adm" class="help-section">
+            <div class="help-card">
+                <h3><i class="fas fa-search text-cyan-400"></i> Busca Inteligente</h3>
+                <p class="text-sm text-gray-400 leading-relaxed mb-3">
+                    A busca permite encontrar pedidos e mapas <strong>relacionados</strong>. Quando você busca um número de pedido, o sistema mostra não apenas o agendamento, mas também <strong>quais mapas de entrega contêm esse pedido</strong>.
+                </p>
+                <h4>Como funciona</h4>
+                <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span><strong>Agendamentos</strong> aparecem em <strong>azul</strong> — mostra vendedor, rota, data, status</span></div>
+                <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span><strong>Mapas relacionados</strong> aparecem em <strong>verde</strong>, indentados — motorista, placa, rota, data</span></div>
+                <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span>Clique no <strong>mapa</strong> para ver detalhes completos e divergências</span></div>
+                <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span><strong>Seção separada de Mapas</strong> em verde — busque por número do mapa, motorista ou rota</span></div>
+            </div>
+        </div>
+
+        <!-- ── MAPAS DE ENTREGA (Vendedores) ──────────---- -->
+        <div id="help-vendedor_mapas" class="help-section">
+            <div class="help-card">
+                <h3><i class="fas fa-truck text-green-400"></i> Mapas de Entrega</h3>
+                <p class="text-sm text-gray-400 leading-relaxed mb-3">
+                    A página <strong>"Mapas de Entrega"</strong> mostra todos os mapas em circulação, filtrados por data. Acompanhe em tempo real onde seus pedidos agendados foram colocados.
+                </p>
+                <h4>Como usar</h4>
+                <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span>Abra <strong>"Mapas de Entrega"</strong> no menu lateral</span></div>
+                <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span>Selecione <strong>data de entrega</strong> no filtro</span></div>
+                <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span>Veja <strong>número do mapa, motorista, placa, rota</strong> para aquela data</span></div>
+                <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span>Clique em qualquer mapa para ver <strong>detalhes + seus pedidos</strong> nele</span></div>
+            </div>
+        </div>
+
+        <!-- ── BUSCA DE PEDIDO (Vendedores) ──────────---- -->
+        <div id="help-vendedor_busca" class="help-section">
+            <div class="help-card">
+                <h3><i class="fas fa-search text-blue-400"></i> Buscar Meu Pedido</h3>
+                <p class="text-sm text-gray-400 leading-relaxed mb-3">
+                    Encontre seus pedidos agendados e descubra <strong>em qual mapa de entrega ele foi incluído</strong>, junto com motorista e data.
+                </p>
+                <h4>Passo a passo</h4>
+                <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span>Digite seu número de pedido na <strong>barra de busca</strong> do header</span></div>
+                <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span>Resultado mostra seu <strong>agendamento (azul)</strong> e <strong>mapa (verde)</strong> se incluído</span></div>
+                <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span>Clique no <strong>mapa</strong> para ver localização na rota</span></div>
+                <div class="help-ok"><i class="fas fa-check mt-0.5 flex-shrink-0"></i><span>Ou clique no <strong>pedido</strong> para editar se ainda estiver agendado</span></div>
+                <div class="help-warn"><i class="fas fa-triangle-exclamation mt-0.5 flex-shrink-0"></i><span>Use apenas <strong>números</strong> (ex: <code class="shortcut">439660</code>, não <code class="shortcut">439.660</code>)</span></div>
+            </div>
+        </div>
 
         <!-- ── BOAS PRÁTICAS ──────────────────────────────── -->
         <div id="help-boas_praticas" class="help-section">

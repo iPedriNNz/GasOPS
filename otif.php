@@ -104,20 +104,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
     )));
 
     if ($numero && $data_e) {
-        if ($id_edit > 0) {
-            $pdo->prepare("UPDATE otif_mapas SET numero_mapa=?,rota_id=?,motorista_id=?,data_entrega=?,entrega_mesmo_dia=?,peso_total_kg=?,valor_total=?,valor_frete=?,observacoes=? WHERE id=?")
-                ->execute([$numero,$rota_id,$motorista_id,$data_e,$entrega_mesmo_dia,$peso?:null,$valor?:null,$frete?:null,$obs,$id_edit]);
-            $pdo->prepare("DELETE FROM otif_mapa_pedidos WHERE mapa_id=?")->execute([$id_edit]);
-            $mapa_id = $id_edit;
-            audit($pdo,'otif_editar','otif_mapas',$id_edit,"Mapa #{$numero} editado");
-            $_SESSION['toast'] = ['msg'=>"Mapa #{$numero} atualizado!",'type'=>'success'];
-        } else {
-            $pdo->prepare("INSERT INTO otif_mapas (numero_mapa,rota_id,motorista_id,data_entrega,entrega_mesmo_dia,peso_total_kg,valor_total,valor_frete,observacoes,usuario_id,status,total_entregas,total_divergencias) VALUES (?,?,?,?,?,?,?,?,?,?,'em_aberto',0,0)")
-                ->execute([$numero,$rota_id,$motorista_id,$data_e,$entrega_mesmo_dia,$peso?:null,$valor?:null,$frete?:null,$obs,$uid]);
-            $mapa_id = (int)$pdo->lastInsertId();
-            audit($pdo,'otif_mapa','otif_mapas',$mapa_id,"Mapa #{$numero}");
-            $_SESSION['toast'] = ['msg'=>"Mapa #{$numero} cadastrado!",'type'=>'success'];
+        try {
+            if ($id_edit > 0) {
+                $pdo->prepare("UPDATE otif_mapas SET numero_mapa=?,rota_id=?,motorista_id=?,data_entrega=?,entrega_mesmo_dia=?,peso_total_kg=?,valor_total=?,valor_frete=?,observacoes=? WHERE id=?")
+                    ->execute([$numero,$rota_id,$motorista_id,$data_e,$entrega_mesmo_dia,$peso?:null,$valor?:null,$frete?:null,$obs,$id_edit]);
+                $pdo->prepare("DELETE FROM otif_mapa_pedidos WHERE mapa_id=?")->execute([$id_edit]);
+                $mapa_id = $id_edit;
+                audit($pdo,'otif_editar','otif_mapas',$id_edit,"Mapa #{$numero} editado");
+                $_SESSION['toast'] = ['msg'=>"Mapa #{$numero} atualizado!",'type'=>'success'];
+            } else {
+                $pdo->prepare("INSERT INTO otif_mapas (numero_mapa,rota_id,motorista_id,data_entrega,entrega_mesmo_dia,peso_total_kg,valor_total,valor_frete,observacoes,usuario_id,status,total_entregas,total_divergencias) VALUES (?,?,?,?,?,?,?,?,?,?,'em_aberto',0,0)")
+                    ->execute([$numero,$rota_id,$motorista_id,$data_e,$entrega_mesmo_dia,$peso?:null,$valor?:null,$frete?:null,$obs,$uid]);
+                $mapa_id = (int)$pdo->lastInsertId();
+                audit($pdo,'otif_mapa','otif_mapas',$mapa_id,"Mapa #{$numero}");
+                $_SESSION['toast'] = ['msg'=>"Mapa #{$numero} cadastrado!",'type'=>'success'];
+            }
+        } catch (PDOException $e) {
+            // Erro de duplicidade ou outro erro de banco
+            if (strpos($e->getMessage(), 'Duplicate') !== false || strpos($e->getMessage(), 'UNIQUE') !== false) {
+                $_SESSION['toast'] = ['msg'=>"❌ Erro: Mapa #{$numero} já existe no sistema!",'type'=>'error'];
+            } else {
+                $_SESSION['toast'] = ['msg'=>"❌ Erro ao salvar mapa: " . $e->getMessage(),'type'=>'error'];
+            }
+            header('Location: otif.php'); exit;
         }
+
         foreach ($pedidos_arr as $np) {
             if ($np === '') continue;
             $cli = $pedidos_enrich[$np]['cliente'] ?? null;

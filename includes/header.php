@@ -639,6 +639,11 @@ try {
                         <i class="fas fa-shield-halved" style="width:14px;color:#64748b;"></i>Auditoria
                     </a>
                     <?php endif; ?>
+                    <a href="/ajuda.php"
+                       style="display:flex;align-items:center;gap:10px;padding:9px 14px;font-size:13px;color:#cbd5e1;text-decoration:none;transition:background .1s;"
+                       onmouseover="this.style.background='rgba(255,255,255,.06)'" onmouseout="this.style.background=''">
+                        <i class="fas fa-circle-question" style="width:14px;color:#64748b;"></i>Ajuda
+                    </a>
                     <div style="border-top:1px solid rgba(255,255,255,.07);margin-top:4px;padding-top:4px;">
                         <a href="/logout.php"
                            style="display:flex;align-items:center;gap:10px;padding:9px 14px;font-size:13px;color:#f87171;text-decoration:none;transition:background .1s;"
