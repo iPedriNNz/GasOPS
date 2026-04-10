@@ -733,11 +733,11 @@ include 'includes/header.php';
         </div>
         <div class="grid grid-cols-2 gap-3">
             <div><label class="block text-xs text-gray-400 mb-1">Nº do Mapa *</label><input type="text" id="imp-f-numero" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm font-mono focus:border-[var(--primary)] focus:outline-none"></div>
-            <div><label class="block text-xs text-gray-400 mb-1">Data de Entrega *</label><input type="date" id="imp-f-data" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none"></div>
+            <div id="imp-pouso-wrapper" class="hidden"><label class="block text-xs text-gray-400 mb-1"><input type="checkbox" name="imp-entrega-hoje" id="imp-entrega-hoje" class="w-4 h-4 rounded"> Entrega de Hoje (Pouso Alegre)</label></div>
         </div>
         <div>
             <label class="block text-xs text-gray-400 mb-1">Rota <span id="imp-rota-hint" class="text-gray-600 font-normal ml-1"></span></label>
-            <select id="imp-f-rota" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
+            <select id="imp-f-rota" onchange="atualizarCheckboxPousoImportacao()" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
                 <option value="">— Selecione a rota cadastrada —</option>
                 <?php foreach ($rotas_f as $r): ?>
                 <option value="<?= $r['id'] ?>" data-nome="<?= htmlspecialchars(strtoupper($r['nome'])) ?>" data-cod="<?= htmlspecialchars(preg_match('/^(\d+)/',$r['nome'],$mm)?$mm[1]:'') ?>"><?= htmlspecialchars($r['nome']) ?></option>
@@ -1262,18 +1262,43 @@ function impPreencherPreview(d){
     console.log('Rota CSV:', d.rota_nome, 'Código:', d.rota_cod, 'Selecionado:', rs.value, 'Encontrada:', rotaEncontrada);
 }
 function impConfirmar(){
-    const num=document.getElementById('imp-f-numero').value.trim(),dt=document.getElementById('imp-f-data').value;
+    const num=document.getElementById('imp-f-numero').value.trim();
+    const rotaId=document.getElementById('imp-f-rota').value;
+    const entregaHoje=document.getElementById('imp-entrega-hoje')?.checked || false;
+
     if(!num){alert('Informe o número do mapa.');document.getElementById('imp-f-numero').focus();return;}
-    if(!dt){alert('Informe a data de entrega.');document.getElementById('imp-f-data').focus();return;}
+    if(!rotaId){alert('Selecione a rota.');document.getElementById('imp-f-rota').focus();return;}
+
+    // Calcular data automaticamente: D+1 por padrão, hoje se Pouso Alegre + checkbox
+    let dt;
+    if(rotaId == 10 && entregaHoje){
+        dt = new Date().toISOString().split('T')[0];  // Hoje
+    } else {
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        dt = tomorrow.toISOString().split('T')[0];  // D+1
+    }
+
     document.getElementById('ifs-numero').value=num;
     document.getElementById('ifs-data').value=dt;
-    document.getElementById('ifs-rota').value=document.getElementById('imp-f-rota').value;
+    document.getElementById('ifs-rota').value=rotaId;
     document.getElementById('ifs-motorista').value=document.getElementById('imp-f-motorista').value;
     document.getElementById('ifs-peso').value=document.getElementById('imp-f-peso').value;
     document.getElementById('ifs-valor').value=document.getElementById('imp-f-valor').value;
     document.getElementById('ifs-pedidos').value=_impPedidos.map(p=>p.num).join('\n');
     document.getElementById('ifs-pedidos-json').value=JSON.stringify(_impPedidos.map(p=>({num:p.num,cliente:p.cliente||null,valor:p.valor!==undefined?p.valor:null})));
     document.getElementById('imp-form-submit').submit();
+}
+function atualizarCheckboxPousoImportacao(){
+    const rotaSelect=document.getElementById('imp-f-rota');
+    const wrapper=document.getElementById('imp-pouso-wrapper');
+    const checkbox=document.getElementById('imp-entrega-hoje');
+    if(rotaSelect.value==10){
+        wrapper.classList.remove('hidden');
+    } else {
+        wrapper.classList.add('hidden');
+        if(checkbox) checkbox.checked=false;
+    }
 }
 // ── Mostrar/Esconder checkbox "Entrega de Hoje" conforme rota ────
 function atualizarCheckboxPouso(){
