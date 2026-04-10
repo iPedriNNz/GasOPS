@@ -788,6 +788,7 @@ include 'includes/header.php';
     <input type="hidden" name="motorista_id"  id="ifs-motorista"><input type="hidden" name="data_entrega" id="ifs-data">
     <input type="hidden" name="peso_total_kg" id="ifs-peso"><input type="hidden" name="valor_total"  id="ifs-valor">
     <input type="hidden" name="pedidos_lista" id="ifs-pedidos"><input type="hidden" name="pedidos_json" id="ifs-pedidos-json">
+    <input type="hidden" name="entrega_mesmo_dia" id="ifs-entrega-mesmo-dia" value="0">
     <input type="hidden" name="observacoes"   value="">
 </form>
 <?php endif; ?>
@@ -1305,6 +1306,7 @@ function impConfirmar(){
     setVal('ifs-numero', num);
     setVal('ifs-data', dt);
     setVal('ifs-rota', rotaId);
+    setVal('ifs-entrega-mesmo-dia', entregaHoje ? '1' : '0');
     setVal('ifs-motorista', document.getElementById('imp-f-motorista').value);
     setVal('ifs-peso', document.getElementById('imp-f-peso').value);
     setVal('ifs-valor', document.getElementById('imp-f-valor').value);
