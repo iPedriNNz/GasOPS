@@ -60,13 +60,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
 
     // ── Lógica de data_entrega ────────────────────────────────────
     // Se Pouso Alegre (rota_id = 10) E checkbox "Entrega de Hoje" marcado
+    $data_mapa = $_POST['data_mapa_criacao'] ?? date('Y-m-d');
     $entrega_mesmo_dia = 0;
     if ($rota_id == 10 && isset($_POST['entrega_mesmo_dia'])) {
         $entrega_mesmo_dia = 1;
-        $data_e = date('Y-m-d');  // Entrega hoje
+        $data_e = $data_mapa;  // Entrega no mesmo dia
     } else {
-        // D+1: entrega amanhã
-        $data_e = date('Y-m-d', strtotime('+1 day'));
+        // D+1: entrega amanhã (baseado na data do mapa)
+        $data_e = date('Y-m-d', strtotime($data_mapa . ' +1 day'));
     }
 
     $peso         = (float)str_replace(',','.',($_POST['peso_total_kg'] ?? 0));
@@ -597,12 +598,13 @@ include 'includes/header.php';
         <input type="hidden" name="salvar_mapa" value="1"><input type="hidden" name="id_edit" value="<?= $mapa_edit['id']??0 ?>">
         <div class="grid grid-cols-2 gap-3">
             <div><label class="block text-xs text-gray-400 mb-1">Nº do Mapa *</label><input type="text" name="numero_mapa" required value="<?= htmlspecialchars($mapa_edit['numero_mapa']??'') ?>" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none"></div>
-            <div id="rota-pouso-alegre-wrapper" class="hidden"><label class="block text-xs text-gray-400 mb-1"><input type="checkbox" name="entrega_mesmo_dia" id="entrega_mesmo_dia" <?= ($mapa_edit['entrega_mesmo_dia']??0)==1?'checked':'' ?> class="w-4 h-4 rounded"> Entrega de Hoje (Pouso Alegre)</label></div>
+            <div><label class="block text-xs text-gray-400 mb-1">Data do Mapa *</label><input type="date" name="data_mapa_criacao" required value="<?= $mapa_edit['data_entrega']??date('Y-m-d') ?>" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none"></div>
             <div><label class="block text-xs text-gray-400 mb-1">Rota</label>
                 <select name="rota_id" id="campo-rota" onchange="atualizarCheckboxPouso()" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
                     <option value="">— Selecione —</option>
                     <?php foreach ($rotas_f as $r): ?><option value="<?= $r['id'] ?>" <?= ($mapa_edit['rota_id']??0)==$r['id']?'selected':'' ?>><?= htmlspecialchars($r['nome']) ?></option><?php endforeach; ?>
                 </select></div>
+            <div id="rota-pouso-alegre-wrapper" class="hidden"><label class="block text-xs text-gray-400 mb-1"><input type="checkbox" name="entrega_mesmo_dia" id="entrega_mesmo_dia" <?= ($mapa_edit['entrega_mesmo_dia']??0)==1?'checked':'' ?> class="w-4 h-4 rounded"> ✓ Entrega de Hoje</label></div>
             <div><label class="block text-xs text-gray-400 mb-1">Motorista</label>
                 <select name="motorista_id" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
                     <option value="">— Selecione —</option>
@@ -733,16 +735,19 @@ include 'includes/header.php';
         </div>
         <div class="grid grid-cols-2 gap-3">
             <div><label class="block text-xs text-gray-400 mb-1">Nº do Mapa *</label><input type="text" id="imp-f-numero" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm font-mono focus:border-[var(--primary)] focus:outline-none"></div>
-            <div id="imp-pouso-wrapper" class="hidden"><label class="block text-xs text-gray-400 mb-1"><input type="checkbox" name="imp-entrega-hoje" id="imp-entrega-hoje" class="w-4 h-4 rounded"> Entrega de Hoje (Pouso Alegre)</label></div>
+            <div><label class="block text-xs text-gray-400 mb-1">Data do Mapa *</label><input type="date" id="imp-f-data-mapa" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none"></div>
         </div>
-        <div>
-            <label class="block text-xs text-gray-400 mb-1">Rota <span id="imp-rota-hint" class="text-gray-600 font-normal ml-1"></span></label>
-            <select id="imp-f-rota" onchange="atualizarCheckboxPousoImportacao()" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
-                <option value="">— Selecione a rota cadastrada —</option>
-                <?php foreach ($rotas_f as $r): ?>
-                <option value="<?= $r['id'] ?>" data-nome="<?= htmlspecialchars(strtoupper($r['nome'])) ?>" data-cod="<?= htmlspecialchars(preg_match('/^(\d+)/',$r['nome'],$mm)?$mm[1]:'') ?>"><?= htmlspecialchars($r['nome']) ?></option>
-                <?php endforeach; ?>
-            </select>
+        <div class="grid grid-cols-2 gap-3">
+            <div>
+                <label class="block text-xs text-gray-400 mb-1">Rota <span id="imp-rota-hint" class="text-gray-600 font-normal ml-1"></span></label>
+                <select id="imp-f-rota" onchange="atualizarCheckboxPousoImportacao()" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
+                    <option value="">— Selecione a rota cadastrada —</option>
+                    <?php foreach ($rotas_f as $r): ?>
+                    <option value="<?= $r['id'] ?>" data-nome="<?= htmlspecialchars(strtoupper($r['nome'])) ?>" data-cod="<?= htmlspecialchars(preg_match('/^(\d+)/',$r['nome'],$mm)?$mm[1]:'') ?>"><?= htmlspecialchars($r['nome']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div id="imp-pouso-wrapper" class="hidden"><label class="block text-xs text-gray-400 mb-1"><input type="checkbox" name="imp-entrega-hoje" id="imp-entrega-hoje" class="w-4 h-4 rounded"> ✓ Entrega de Hoje</label></div>
         </div>
         <div>
             <label class="block text-xs text-gray-400 mb-1">Motorista <span id="imp-motor-hint" class="text-gray-600 font-normal ml-1"></span></label>
@@ -1205,6 +1210,7 @@ function impPreencherPreview(d){
     _impPedidos=d.pedidos||[];
     document.getElementById('imp-aviso-pdf').classList.toggle('hidden',!_impIsPdf);
     document.getElementById('imp-f-numero').value=d.numero_mapa||'';
+    document.getElementById('imp-f-data-mapa').value=d.data_mapa||new Date().toISOString().split('T')[0];
     document.getElementById('imp-f-peso').value=d.peso_kg!=null?d.peso_kg:'';
     document.getElementById('imp-f-valor').value=d.valor_total!=null?d.valor_total:'';
     document.getElementById('imp-rota-hint').textContent=d.rota_nome?`· "${d.rota_nome}"` :'';
@@ -1263,20 +1269,22 @@ function impPreencherPreview(d){
 }
 function impConfirmar(){
     const num=document.getElementById('imp-f-numero').value.trim();
+    const dataMapa=document.getElementById('imp-f-data-mapa').value||new Date().toISOString().split('T')[0];
     const rotaId=document.getElementById('imp-f-rota').value;
     const entregaHoje=document.getElementById('imp-entrega-hoje')?.checked || false;
 
     if(!num){alert('Informe o número do mapa.');document.getElementById('imp-f-numero').focus();return;}
+    if(!dataMapa){alert('Informe a data do mapa.');document.getElementById('imp-f-data-mapa').focus();return;}
     if(!rotaId){alert('Selecione a rota.');document.getElementById('imp-f-rota').focus();return;}
 
-    // Calcular data automaticamente: D+1 por padrão, hoje se Pouso Alegre + checkbox
+    // Calcular data de entrega: se Pouso Alegre + checkbox → mesmo dia, senão → D+1
     let dt;
+    const baseDate = new Date(dataMapa);
     if(rotaId == 10 && entregaHoje){
-        dt = new Date().toISOString().split('T')[0];  // Hoje
+        dt = dataMapa;  // Entrega no mesmo dia
     } else {
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        dt = tomorrow.toISOString().split('T')[0];  // D+1
+        baseDate.setDate(baseDate.getDate() + 1);
+        dt = baseDate.toISOString().split('T')[0];  // D+1
     }
 
     const form = document.getElementById('imp-form-submit');
