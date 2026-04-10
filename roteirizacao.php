@@ -57,7 +57,21 @@ if ($rota_id) {
         if (empty($clientes_rota)) {
             $sem_historico = true;
         } else {
-            // 2. Buscar todos os pares de precedência da rota
+            // 2. Buscar posição média de cada cliente (sem depender de VIEW)
+            $posicoes = $pdo->prepare("
+                SELECT cliente_nome,
+                       ROUND(SUM(posicao * frequencia) / SUM(frequencia), 2) AS posicao_media,
+                       SUM(frequencia) AS total_aparicoes,
+                       MIN(posicao) AS posicao_minima,
+                       MAX(posicao) AS posicao_maxima
+                FROM otif_cliente_posicao
+                WHERE rota_id = ?
+                GROUP BY cliente_nome
+            ");
+            $posicoes->execute([$rota_id]);
+            $posicoes = $posicoes->fetchAll(PDO::FETCH_KEY_PAIR); // nome => [posicao_media, total_aparicoes, ...]
+
+            // 3. Buscar todos os pares de precedência da rota
             $pares = $pdo->prepare("
                 SELECT cliente_a, cliente_b, contagem
                 FROM otif_precedencia
@@ -66,32 +80,43 @@ if ($rota_id) {
             $pares->execute([$rota_id]);
             $pares = $pares->fetchAll();
 
-            // 3. Montar matriz de "vitórias": score[A][B] = contagem de vezes que A precedeu B
+            // 4. Montar matriz de "vitórias": score[A][B] = contagem de vezes que A precedeu B
             $score = [];
             foreach ($pares as $p) {
                 $score[$p['cliente_a']][$p['cliente_b']] = (int)$p['contagem'];
             }
 
-            // 4. Ordenar clientes pelo algoritmo de torneio:
-            //    Para cada par (A, B), compara score[A][B] vs score[B][A].
-            //    Quem tem mais "vitórias" vem primeiro.
-            //    Em caso de empate, usa a frequência (total_mapas) como critério secundário.
+            // 5. Ordenar clientes:
+            //    Prioridade 1: Usar posição média se disponível (clientes com histórico de posição)
+            //    Prioridade 2: Usar precedência (pares de clientes)
+            //    Prioridade 3: Usar frequência (mais mapas = mais confiável)
             $nomes = array_keys($clientes_rota);
-            usort($nomes, function($a, $b) use ($score, $clientes_rota) {
+            usort($nomes, function($a, $b) use ($score, $clientes_rota, $posicoes) {
+                // Se ambos têm posição média, ordenar por ela
+                $pos_a = $posicoes[$a]['posicao_media'] ?? null;
+                $pos_b = $posicoes[$b]['posicao_media'] ?? null;
+
+                if ($pos_a !== null && $pos_b !== null) {
+                    // Diferença > 0.5 = diferença significativa, usar posição
+                    if (abs($pos_a - $pos_b) > 0.5) {
+                        return $pos_a <=> $pos_b; // menor posição vem primeiro
+                    }
+                }
+
+                // Fallback para precedência
                 $a_vence_b = $score[$a][$b] ?? 0;
                 $b_vence_a = $score[$b][$a] ?? 0;
                 if ($a_vence_b !== $b_vence_a) return $b_vence_a - $a_vence_b; // maior vitória vem antes
-                // Empate: mais frequente primeiro
+
+                // Fallback para frequência
                 return ($clientes_rota[$b] ?? 0) - ($clientes_rota[$a] ?? 0);
             });
 
-            // 5. Montar array final com metadados
+            // 6. Montar array final com metadados
             foreach ($nomes as $pos => $nome) {
                 $freq       = $clientes_rota[$nome] ?? 1;
                 // Flag: cliente novo = apareceu em apenas 1 mapa
                 $is_novo    = $freq === 1;
-                // Confiança: porcentagem de vezes que o par mais forte concordou
-                // com a posição atual (indicador de estabilidade)
                 $sequencia[] = [
                     'nome'    => $nome,
                     'freq'    => $freq,
