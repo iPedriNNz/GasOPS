@@ -1266,6 +1266,9 @@ function impPreencherPreview(d){
 
     // Debug: log rota encontrado
     console.log('Rota CSV:', d.rota_nome, 'Código:', d.rota_cod, 'Selecionado:', rs.value, 'Encontrada:', rotaEncontrada);
+
+    // Atualizar checkbox Pouso Alegre se a rota foi selecionada
+    atualizarCheckboxPousoImportacao();
 }
 function impConfirmar(){
     const num=document.getElementById('imp-f-numero').value.trim();
