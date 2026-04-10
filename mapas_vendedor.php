@@ -45,10 +45,7 @@ $pedidos_stmt = $pdo->prepare("
 $pedidos_stmt->execute([$mapa_id, $uid]);
 $pedidos = $pedidos_stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Se não tem pedidos do vendedor neste mapa, rejeitar
-if (empty($pedidos)) die("Acesso negado. Você não tem pedidos neste mapa.");
-
-$return_url = $_GET['return_url'] ?? 'busca_vendedor.php';
+$return_url = $_GET['return_url'] ?? 'meus_mapas.php';
 
 include 'includes/header.php';
 ?>
