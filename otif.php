@@ -232,7 +232,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_diverg']) && $
 }
 
 // ── Filtros ──────────────────────────────────────────────────
-$range = $_GET['range'] ?? 'hoje';
+// Se vem de um link direto com modal_detalhes, usar range de 30 dias
+$modal_detalhes = (int)($_GET['modal_detalhes'] ?? 0);
+$range = $_GET['range'] ?? ($modal_detalhes ? 'dad' : 'hoje');
 $pesquisa_geral = isset($_GET['pesquisa_geral']) && $_GET['pesquisa_geral'] === '1';
 switch ($range) {
     case 'hoje': $data_ini = $data_fim = date('Y-m-d'); break;
@@ -1339,7 +1341,18 @@ function atualizarCheckboxPouso(){
     }
 }
 // Atualizar na carga da página
-document.addEventListener('DOMContentLoaded', atualizarCheckboxPouso);
+document.addEventListener('DOMContentLoaded', function() {
+    atualizarCheckboxPouso();
+
+    // Se veio de link direto com modal_detalhes=ID, abrir o modal automaticamente
+    const urlParams = new URLSearchParams(window.location.search);
+    const modalDetalhesId = urlParams.get('modal_detalhes');
+    if (modalDetalhesId) {
+        setTimeout(() => {
+            abrirDetalhe(JSON.parse('{"id":'+parseInt(modalDetalhesId)+'}'));
+        }, 300);
+    }
+});
 </script>
 
 <?php include 'includes/footer.php'; ?>
