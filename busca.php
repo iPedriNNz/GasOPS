@@ -31,6 +31,39 @@ if (strlen($q) >= 2) {
     $stmt->execute($pParams);
     $pedidos = $stmt->fetchAll();
 
+    // Para cada pedido, buscar quais mapas o contêm
+    $pedidos_mapas = [];
+    if (!empty($pedidos)) {
+        $numeros_pedidos = array_map(fn($p) => $p['numero_pedido'], $pedidos);
+        $placeholders = implode(',', array_fill(0, count($numeros_pedidos), '?'));
+
+        try {
+            $stmt_ped_mapas = $pdo->prepare("
+                SELECT omp.mapa_id, omp.numero_pedido, om.numero_mapa, om.data_entrega,
+                       om.status, r.nome AS rota_nome, mo.nome AS motorista_nome, mo.placa
+                FROM otif_mapa_pedidos omp
+                JOIN otif_mapas om ON omp.mapa_id = om.id
+                LEFT JOIN rotas r ON om.rota_id = r.id
+                LEFT JOIN motoristas mo ON om.motorista_id = mo.id
+                WHERE omp.numero_pedido IN ($placeholders)
+                ORDER BY om.data_entrega DESC
+            ");
+            $stmt_ped_mapas->execute($numeros_pedidos);
+            $resultado_mapas = $stmt_ped_mapas->fetchAll();
+
+            // Agrupar mapas por número de pedido
+            foreach ($resultado_mapas as $rm) {
+                $num_ped = $rm['numero_pedido'];
+                if (!isset($pedidos_mapas[$num_ped])) {
+                    $pedidos_mapas[$num_ped] = [];
+                }
+                $pedidos_mapas[$num_ped][] = $rm;
+            }
+        } catch (Exception $e) {
+            // Silenciar erro
+        }
+    }
+
     // Busca cancelamentos (is_devolucao = 0)
     $cWhere = "c.is_devolucao=0 AND (c.numero_pedido LIKE ? OR c.cliente_nome LIKE ? OR u.nome LIKE ? OR c.vendedor_nome_manual LIKE ?)";
     $cParams = ["%$q%", "%$q%", "%$q%", "%$q%"];
@@ -123,32 +156,62 @@ $status_cls    = ['agendado_vendedor'=>'bg-yellow-600','agendado_expedicao'=>'bg
         <h2 class="text-lg font-bold mb-3 flex items-center gap-2">
             <i class="fas fa-boxes-stacked text-[var(--primary)]"></i> Pedidos (<?= count($pedidos) ?>)
         </h2>
-        <div class="space-y-3 mb-8">
+        <div class="space-y-4 mb-8">
             <?php foreach ($pedidos as $p):
-                [$stxt,$scls,$sico] = getStatusDisplay($p); ?>
-                <a href="detalhes_pedido.php?id=<?= $p['id'] ?>&return_url=<?= urlencode($_SERVER['REQUEST_URI']) ?>"
-                   class="block bg-gray-800 border <?= $p['arquivado'] ? 'border-gray-600 opacity-70' : 'border-gray-700 hover:border-[var(--primary)]' ?> rounded-xl p-4 transition">
-                    <div class="flex justify-between items-start gap-3">
-                        <?php if ($p['arquivado']): ?>
-                        <span class="text-[10px] bg-gray-700 text-gray-400 px-2 py-0.5 rounded-full font-medium absolute">
-                            <i class="fas fa-archive mr-1"></i>Arquivado
-                        </span>
-                        <?php endif; ?>
-                        <div>
-                            <p class="font-bold">#<?= htmlspecialchars($p['numero_pedido']) ?> — <?= htmlspecialchars($p['cliente_nome']) ?></p>
-                            <p class="text-gray-400 text-sm mt-1 flex flex-wrap gap-x-3">
-                                <span><i class="fas fa-user mr-1"></i><?= htmlspecialchars($p['vendedor_nome'] ?? '—') ?></span>
-                                <span><i class="fas fa-route mr-1"></i><?= htmlspecialchars($p['rota_nome'] ?? '—') ?></span>
-                                <?php if ($p['data_fechamento']): ?>
-                                    <span><i class="fas fa-calendar mr-1"></i><?= date('d/m/Y', strtotime($p['data_fechamento'])) ?></span>
-                                <?php endif; ?>
-                            </p>
+                [$stxt,$scls,$sico] = getStatusDisplay($p);
+                $mapas_do_pedido = $pedidos_mapas[$p['numero_pedido']] ?? [];
+            ?>
+                <div>
+                    <a href="detalhes_pedido.php?id=<?= $p['id'] ?>&return_url=<?= urlencode($_SERVER['REQUEST_URI']) ?>"
+                       class="block bg-gray-800 border <?= $p['arquivado'] ? 'border-gray-600 opacity-70' : 'border-gray-700 hover:border-[var(--primary)]' ?> rounded-xl p-4 transition">
+                        <div class="flex justify-between items-start gap-3">
+                            <?php if ($p['arquivado']): ?>
+                            <span class="text-[10px] bg-gray-700 text-gray-400 px-2 py-0.5 rounded-full font-medium absolute">
+                                <i class="fas fa-archive mr-1"></i>Arquivado
+                            </span>
+                            <?php endif; ?>
+                            <div>
+                                <p class="font-bold">#<?= htmlspecialchars($p['numero_pedido']) ?> — <?= htmlspecialchars($p['cliente_nome']) ?></p>
+                                <p class="text-gray-400 text-sm mt-1 flex flex-wrap gap-x-3">
+                                    <span><i class="fas fa-user mr-1"></i><?= htmlspecialchars($p['vendedor_nome'] ?? '—') ?></span>
+                                    <span><i class="fas fa-route mr-1"></i><?= htmlspecialchars($p['rota_nome'] ?? '—') ?></span>
+                                    <?php if ($p['data_fechamento']): ?>
+                                        <span><i class="fas fa-calendar mr-1"></i><?= date('d/m/Y', strtotime($p['data_fechamento'])) ?></span>
+                                    <?php endif; ?>
+                                </p>
+                            </div>
+                            <span class="px-3 py-1 rounded-full text-xs font-bold <?= $scls ?> shrink-0">
+                                <i class="fas <?= $sico ?> mr-1"></i><?= $stxt ?>
+                            </span>
                         </div>
-                        <span class="px-3 py-1 rounded-full text-xs font-bold <?= $scls ?> shrink-0">
-                            <i class="fas <?= $sico ?> mr-1"></i><?= $stxt ?>
-                        </span>
+                    </a>
+
+                    <!-- Mapas contendo este pedido -->
+                    <?php if (!empty($mapas_do_pedido)): ?>
+                    <div class="ml-4 mt-2 space-y-2">
+                        <?php foreach ($mapas_do_pedido as $m):
+                            $status_cor = $m['status'] === 'finalizado' ? 'border-green-700' : 'border-blue-700';
+                        ?>
+                        <a href="otif.php?modal_detalhes=<?= $m['mapa_id'] ?>"
+                           class="block bg-gray-900 border <?= $status_cor ?>/50 hover:<?= $status_cor ?> rounded-xl p-3 text-xs transition">
+                            <p class="text-gray-200 font-semibold">
+                                📍 Mapa #<?= htmlspecialchars($m['numero_mapa']) ?> — <?= htmlspecialchars($m['rota_nome'] ?? '—') ?>
+                            </p>
+                            <p class="text-gray-400 mt-0.5">
+                                <i class="fas fa-user mr-1"></i><?= htmlspecialchars($m['motorista_nome'] ?? '—') ?>
+                                <span class="text-gray-600 ml-2"><?= htmlspecialchars($m['placa'] ?? '') ?></span>
+                            </p>
+                            <p class="text-gray-500 mt-0.5 text-[11px]">
+                                <i class="fas fa-calendar-day mr-1"></i><?= $m['data_entrega'] ? date('d/m/Y', strtotime($m['data_entrega'])) : '—' ?>
+                                <span class="ml-2 px-2 py-0.5 rounded-full <?= $m['status'] === 'finalizado' ? 'bg-green-700/30 text-green-300' : 'bg-blue-700/30 text-blue-300' ?>">
+                                    <?= ucfirst($m['status']) ?>
+                                </span>
+                            </p>
+                        </a>
+                        <?php endforeach; ?>
                     </div>
-                </a>
+                    <?php endif; ?>
+                </div>
             <?php endforeach; ?>
         </div>
         <?php endif; ?>
