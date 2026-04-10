@@ -59,9 +59,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
     $motorista_id = (int)($_POST['motorista_id'] ?? 0) ?: null;
 
     // ── Lógica de data_entrega ────────────────────────────────────
-    // Se Pouso Alegre (rota_id = 2001) E checkbox "Entrega de Hoje" marcado
+    // Se Pouso Alegre (rota_id = 10) E checkbox "Entrega de Hoje" marcado
     $entrega_mesmo_dia = 0;
-    if ($rota_id == 2001 && isset($_POST['entrega_mesmo_dia'])) {
+    if ($rota_id == 10 && isset($_POST['entrega_mesmo_dia'])) {
         $entrega_mesmo_dia = 1;
         $data_e = date('Y-m-d');  // Entrega hoje
     } else {
@@ -1281,7 +1281,7 @@ function atualizarCheckboxPouso(){
     const pousoWrapper = document.getElementById('rota-pouso-alegre-wrapper');
     const entregaCheckbox = document.getElementById('entrega_mesmo_dia');
 
-    if(rotaSelect.value == 2001){
+    if(rotaSelect.value == 10){
         pousoWrapper.classList.remove('hidden');
     } else {
         pousoWrapper.classList.add('hidden');
