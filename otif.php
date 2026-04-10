@@ -1210,6 +1210,7 @@ function impPreencherPreview(d){
     document.getElementById('imp-rota-hint').textContent=d.rota_nome?`· "${d.rota_nome}"` :'';
 
     const rs=document.getElementById('imp-f-rota');
+    if(!rs) return;  // Se elemento não existe, sair
     rs.value='';
     let rotaEncontrada=false;
 
