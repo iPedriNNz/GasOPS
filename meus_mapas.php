@@ -25,22 +25,19 @@ function calcFinalizacao(string $data_entrega): string {
 $data_hoje = date('Y-m-d');
 $data_selecionada = $_GET['data'] ?? $data_hoje;
 
-// Buscar mapas com a data selecionada (ou próximos 7 dias se vazio)
+// Buscar mapas com a data selecionada (todos os mapas, sem filtro de vendedor)
 $mapas_stmt = $pdo->prepare("
     SELECT m.id, m.numero_mapa, m.data_entrega, m.status, m.valor_total,
            m.total_entregas, m.total_divergencias,
            rt.nome AS rota_nome,
-           mt.nome AS motorista_nome, mt.placa,
-           (SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id = m.id AND numero_pedido IN
-               (SELECT numero_pedido FROM pedidos WHERE vendedor_id = ?)) AS qtd_pedidos_meu,
-           (SELECT COUNT(DISTINCT numero_pedido) FROM otif_mapa_pedidos WHERE mapa_id = m.id AND tem_divergencia = 1) AS qtd_div
+           mt.nome AS motorista_nome, mt.placa
     FROM otif_mapas m
     LEFT JOIN rotas rt ON m.rota_id = rt.id
     LEFT JOIN motoristas mt ON m.motorista_id = mt.id
     WHERE m.data_entrega = ?
     ORDER BY m.data_entrega DESC, m.id DESC
 ");
-$mapas_stmt->execute([$uid, $data_selecionada]);
+$mapas_stmt->execute([$data_selecionada]);
 $mapas = $mapas_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 include 'includes/header.php';

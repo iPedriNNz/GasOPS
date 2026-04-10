@@ -41,6 +41,7 @@ $dash_pages   = ['dashboard.php','dashboard_geral.php','dashboard_agendamentos.p
                  'dashboard_cancelamentos.php','dashboard_devolucoes.php','dashboard_otif.php','dashboard_cortes.php'];
 $agenda_pages = ['meus_agendamentos.php','todos_pedidos.php','cadastro_pedido.php',
                  'detalhes_pedido.php','editar_pedido.php','cargas_do_dia.php'];
+$mapas_pages  = ['meus_mapas.php','mapas_vendedor.php'];
 $canc_pages   = ['cancelamentos.php','cadastro_cancelamento.php','detalhes_cancelamento.php'];
 $dev_pages    = ['devolucoes.php','folha_devolucao.php','detalhes_devolucao.php'];
 $otif_pages   = ['otif.php','cadastro_otif.php'];
@@ -53,6 +54,7 @@ $admin_pages  = ['index.php','auditoria.php','configuracoes.php','usuarios.php',
 
 $dash_active   = in_array($cp, $dash_pages);
 $agenda_active = in_array($cp, $agenda_pages);
+$mapas_active  = in_array($cp, $mapas_pages);
 $canc_active   = in_array($cp, $canc_pages);
 $dev_active    = in_array($cp, $dev_pages);
 $otif_active   = in_array($cp, $otif_pages);
@@ -447,6 +449,9 @@ try {
             <a href="/meus_agendamentos.php" class="nav-item <?= $agenda_active?'active':'' ?>">
                 <i class="fas fa-list ic-ag"></i><span>Meus Agendamentos</span>
             </a>
+            <a href="/meus_mapas.php" class="nav-item <?= $mapas_active?'active':'' ?>">
+                <i class="fas fa-truck ic-mapas"></i><span>Meus Mapas</span>
+            </a>
             <?php else: ?>
             <a href="/todos_pedidos.php" class="nav-item <?= $agenda_active?'active':'' ?>">
                 <i class="fas fa-boxes-stacked ic-ag"></i><span>Agendamentos</span>
@@ -671,6 +676,9 @@ try {
         <?php if ($role === 'vendedor'): ?>
         <a href="/meus_agendamentos.php" class="nav-item <?= $agenda_active?'active':'' ?>">
             <i class="fas fa-list ic-ag"></i>Meus Agendamentos
+        </a>
+        <a href="/meus_mapas.php" class="nav-item <?= $mapas_active?'active':'' ?>">
+            <i class="fas fa-truck ic-mapas"></i>Meus Mapas
         </a>
         <?php else: ?>
         <a href="/todos_pedidos.php" class="nav-item <?= $agenda_active?'active':'' ?>">

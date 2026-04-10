@@ -31,18 +31,20 @@ $mapa = $mapa_stmt->fetch(PDO::FETCH_ASSOC);
 
 if (!$mapa) die("Mapa não encontrado.");
 
-// Buscar APENAS pedidos do vendedor naquele mapa
+// Buscar TODOS os pedidos do mapa (não filtra por vendedor)
 $pedidos_stmt = $pdo->prepare("
     SELECT mp.id, mp.numero_pedido, mp.cliente_nome, mp.valor_pedido, mp.tem_divergencia,
            p.vendedor_id, p.status AS pedido_status,
-           mp.obs_divergencia, om.nome AS motivo_nome
+           mp.obs_divergencia, om.nome AS motivo_nome,
+           u.nome AS vendedor_nome
     FROM otif_mapa_pedidos mp
     LEFT JOIN pedidos p ON mp.numero_pedido = p.numero_pedido
     LEFT JOIN otif_motivos_divergencia om ON mp.motivo_id = om.id
-    WHERE mp.mapa_id = ? AND p.vendedor_id = ?
+    LEFT JOIN usuarios u ON p.vendedor_id = u.id
+    WHERE mp.mapa_id = ?
     ORDER BY mp.numero_pedido
 ");
-$pedidos_stmt->execute([$mapa_id, $uid]);
+$pedidos_stmt->execute([$mapa_id]);
 $pedidos = $pedidos_stmt->fetchAll(PDO::FETCH_ASSOC);
 
 $return_url = $_GET['return_url'] ?? 'meus_mapas.php';
