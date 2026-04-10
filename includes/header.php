@@ -501,7 +501,7 @@ try {
                 </button>
                 <div x-show="open" x-transition @click.away="open=false"
                      class="dropdown-panel" style="width:300px;padding:14px;">
-                    <form method="GET" action="/busca.php" style="display:flex;gap:8px;">
+                    <form method="GET" action="<?= $role === 'vendedor' ? '/busca_vendedor.php' : '/busca.php' ?>" style="display:flex;gap:8px;">
                         <div style="position:relative;flex:1;">
                             <i class="fas fa-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#64748b;font-size:12px;"></i>
                             <input type="text" name="q" id="gs-input" placeholder="Pedido, cliente..."
