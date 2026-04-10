@@ -1205,7 +1205,6 @@ function impPreencherPreview(d){
     _impPedidos=d.pedidos||[];
     document.getElementById('imp-aviso-pdf').classList.toggle('hidden',!_impIsPdf);
     document.getElementById('imp-f-numero').value=d.numero_mapa||'';
-    document.getElementById('imp-f-data').value=d.data_mapa||new Date().toISOString().slice(0,10);
     document.getElementById('imp-f-peso').value=d.peso_kg!=null?d.peso_kg:'';
     document.getElementById('imp-f-valor').value=d.valor_total!=null?d.valor_total:'';
     document.getElementById('imp-rota-hint').textContent=d.rota_nome?`· "${d.rota_nome}"` :'';
