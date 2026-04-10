@@ -1258,6 +1258,14 @@ function impPreencherPreview(d){
         return `<div class="flex items-center gap-3 px-3 py-1.5"><span class="font-mono font-bold text-white w-20 flex-shrink-0">${p.num}</span>${cs}<span class="ml-auto flex-shrink-0">${vs}</span></div>`;
     }).join(''):'<p class="text-gray-600 p-3 italic">Nenhum pedido encontrado.</p>';
 
+    // ── Calcular valor total automaticamente se não foi fornecido ────
+    if (!d.valor_total && _impPedidos.length > 0) {
+        const somaValores = _impPedidos.reduce((acc, p) => acc + (p.valor || 0), 0);
+        if (somaValores > 0) {
+            document.getElementById('imp-f-valor').value = somaValores.toFixed(2);
+        }
+    }
+
     const uniq=[],sc=new Set();
     _impPedidos.forEach(p=>{if(p.cod_cli&&!sc.has(p.cod_cli)){sc.add(p.cod_cli);uniq.push(p);}});
     const cd=document.getElementById('imp-cli-preview'),cw=document.getElementById('imp-cli-wrap');
