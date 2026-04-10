@@ -1279,15 +1279,19 @@ function impConfirmar(){
         dt = tomorrow.toISOString().split('T')[0];  // D+1
     }
 
-    document.getElementById('ifs-numero').value=num;
-    document.getElementById('ifs-data').value=dt;
-    document.getElementById('ifs-rota').value=rotaId;
-    document.getElementById('ifs-motorista').value=document.getElementById('imp-f-motorista').value;
-    document.getElementById('ifs-peso').value=document.getElementById('imp-f-peso').value;
-    document.getElementById('ifs-valor').value=document.getElementById('imp-f-valor').value;
-    document.getElementById('ifs-pedidos').value=_impPedidos.map(p=>p.num).join('\n');
-    document.getElementById('ifs-pedidos-json').value=JSON.stringify(_impPedidos.map(p=>({num:p.num,cliente:p.cliente||null,valor:p.valor!==undefined?p.valor:null})));
-    document.getElementById('imp-form-submit').submit();
+    const form = document.getElementById('imp-form-submit');
+    if(!form) { alert('Formulário não encontrado'); return; }
+
+    const setVal = (id, val) => { const el = document.getElementById(id); if(el) el.value = val; };
+    setVal('ifs-numero', num);
+    setVal('ifs-data', dt);
+    setVal('ifs-rota', rotaId);
+    setVal('ifs-motorista', document.getElementById('imp-f-motorista').value);
+    setVal('ifs-peso', document.getElementById('imp-f-peso').value);
+    setVal('ifs-valor', document.getElementById('imp-f-valor').value);
+    setVal('ifs-pedidos', _impPedidos.map(p=>p.num).join('\n'));
+    setVal('ifs-pedidos-json', JSON.stringify(_impPedidos.map(p=>({num:p.num,cliente:p.cliente||null,valor:p.valor!==undefined?p.valor:null}))));
+    form.submit();
 }
 function atualizarCheckboxPousoImportacao(){
     const rotaSelect=document.getElementById('imp-f-rota');
