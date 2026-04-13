@@ -15,8 +15,23 @@ $stmt = $pdo->prepare("
     FROM otif_mapa_pedidos mp
     LEFT JOIN otif_motivos_divergencia om ON mp.motivo_id = om.id
     WHERE mp.mapa_id = ?
-    ORDER BY mp.tem_divergencia DESC, mp.id ASC
+    ORDER BY mp.id ASC
 ");
 $stmt->execute([$mapa_id]);
+$pedidos_raw = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+// Calcular número de entrega por cliente
+$cliente_entrega = [];
+$pedidos = [];
+foreach ($pedidos_raw as $p) {
+    $cliente = $p['nome_cliente'] ?: '—';
+    if (!isset($cliente_entrega[$cliente])) {
+        $cliente_entrega[$cliente] = 0;
+    }
+    $cliente_entrega[$cliente]++;
+    $p['numero_entrega'] = $cliente_entrega[$cliente];
+    $pedidos[] = $p;
+}
+
 header('Content-Type: application/json');
-echo json_encode($stmt->fetchAll(PDO::FETCH_ASSOC));
+echo json_encode($pedidos);

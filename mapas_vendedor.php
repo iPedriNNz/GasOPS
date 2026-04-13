@@ -42,10 +42,23 @@ $pedidos_stmt = $pdo->prepare("
     LEFT JOIN otif_motivos_divergencia om ON mp.motivo_id = om.id
     LEFT JOIN usuarios u ON p.vendedor_id = u.id
     WHERE mp.mapa_id = ?
-    ORDER BY mp.numero_pedido
+    ORDER BY mp.id
 ");
 $pedidos_stmt->execute([$mapa_id]);
-$pedidos = $pedidos_stmt->fetchAll(PDO::FETCH_ASSOC);
+$pedidos_raw = $pedidos_stmt->fetchAll(PDO::FETCH_ASSOC);
+
+// Calcular número de entrega por cliente
+$cliente_entrega = [];
+$pedidos = [];
+foreach ($pedidos_raw as $p) {
+    $cliente = $p['cliente_nome'] ?: '—';
+    if (!isset($cliente_entrega[$cliente])) {
+        $cliente_entrega[$cliente] = 0;
+    }
+    $cliente_entrega[$cliente]++;
+    $p['numero_entrega'] = $cliente_entrega[$cliente];
+    $pedidos[] = $p;
+}
 
 $return_url = $_GET['return_url'] ?? 'meus_mapas.php';
 
@@ -73,7 +86,7 @@ include 'includes/header.php';
             </div>
             <div>
                 <p class="text-xs text-gray-500 uppercase tracking-wide mb-1">🚗 Motorista</p>
-                <p class="text-lg font-bold"><?= htmlspecialchars($mapa['motorista_name'] ?? '—') ?></p>
+                <p class="text-lg font-bold"><?= htmlspecialchars($mapa['motorista_nome'] ?? '—') ?></p>
                 <p class="text-xs text-gray-600"><?= htmlspecialchars($mapa['placa'] ?? '—') ?></p>
             </div>
             <div>
@@ -104,25 +117,26 @@ include 'includes/header.php';
         <?php else: ?>
             <div class="space-y-3">
                 <?php foreach ($pedidos as $p):
-                    $tem_divergencia = $p['tem_divergencia'] || $p['tem_div_registro'] > 0;
+                    $tem_divergencia = (int)$p['tem_divergencia'] === 1;
                     $border_class = $tem_divergencia ? 'border-red-700/40 bg-red-950/20' : 'border-gray-700';
                     $status_badge = '';
 
-                    if ($p['pedido_status'] === 'entregue') {
-                        $status_badge = '<span class="px-2 py-1 rounded text-xs font-bold bg-green-900/50 text-green-400"><i class="fas fa-check-circle mr-1"></i>Entregue</span>';
-                    } elseif ($p['pedido_status'] === 'em_rota') {
-                        $status_badge = '<span class="px-2 py-1 rounded text-xs font-bold bg-blue-900/50 text-blue-400"><i class="fas fa-truck mr-1"></i>Em Rota</span>';
-                    } elseif ($tem_divergencia) {
+                    if ($tem_divergencia) {
                         $status_badge = '<span class="px-2 py-1 rounded text-xs font-bold bg-red-900/50 text-red-400"><i class="fas fa-warning mr-1"></i>Com Divergência</span>';
                     } else {
-                        $status_badge = '<span class="px-2 py-1 rounded text-xs font-bold bg-gray-700/50 text-gray-400">OK</span>';
+                        $status_badge = '<span class="px-2 py-1 rounded text-xs font-bold bg-emerald-900/50 text-emerald-400"><i class="fas fa-check-circle mr-1"></i>OK</span>';
                     }
                 ?>
                 <div class="border-2 <?= $border_class ?> rounded-xl p-4">
                     <div class="flex justify-between items-start mb-2">
                         <div>
                             <p class="font-bold text-lg">#<?= htmlspecialchars($p['numero_pedido']) ?></p>
-                            <p class="text-sm text-gray-400"><?= htmlspecialchars($p['cliente_nome']) ?></p>
+                            <p class="text-sm text-gray-400">
+                                <?= htmlspecialchars($p['cliente_nome']) ?>
+                                <span class="ml-2 text-xs text-gray-600">
+                                    (<?= $p['numero_entrega'] ?>ª entrega)
+                                </span>
+                            </p>
                         </div>
                         <div class="text-right">
                             <?php echo $status_badge; ?>
@@ -149,7 +163,7 @@ include 'includes/header.php';
             <!-- Resumo -->
             <?php
             $qtd_pedidos = count($pedidos);
-            $qtd_divergencias = array_sum(array_map(fn($p) => $p['tem_divergencia'] || $p['tem_div_registro'] > 0 ? 1 : 0, $pedidos));
+            $qtd_divergencias = array_sum(array_map(fn($p) => (int)$p['tem_divergencia'] === 1 ? 1 : 0, $pedidos));
             $valor_total = array_sum(array_map(fn($p) => $p['valor_pedido'] ?? 0, $pedidos));
             ?>
             <div class="mt-6 pt-4 border-t border-gray-700 grid grid-cols-3 gap-4">

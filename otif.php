@@ -226,6 +226,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
                     $upsert_cr->execute([$rota_id, $cli, $mapa_id]);
                 }
 
+                // ── Registrar POSIÇÃO de cada cliente na sequência ──
+                // Nova lógica: rastrear em qual posição cada cliente aparece
+                $upsert_pos = $pdo->prepare("
+                    INSERT INTO otif_cliente_posicao (rota_id, cliente_nome, posicao, frequencia)
+                    VALUES (?, ?, ?, 1)
+                    ON DUPLICATE KEY UPDATE frequencia = frequencia + 1
+                ");
+                foreach ($clientes_seq as $pos => $cli) {
+                    // Posição começa em 1, não em 0
+                    $upsert_pos->execute([$rota_id, $cli, $pos + 1]);
+                }
+
                 // Registrar pares de precedência: para cada par (i, j) onde i < j,
                 // cliente_a (posição i) precede cliente_b (posição j)
                 $upsert_prec = $pdo->prepare("
@@ -1015,7 +1027,8 @@ function _carregarPedidos(mapaId) {
             const cli = p.nome_cliente?`<span class="text-gray-500 text-xs truncate flex-1" title="${p.nome_cliente}">${p.nome_cliente}</span>`:'<span class="flex-1"></span>';
             const val = p.valor_pedido?`<span class="text-gray-400 text-xs font-semibold flex-shrink-0">R$ ${parseFloat(p.valor_pedido).toLocaleString('pt-BR',{minimumFractionDigits:2})}</span>`:'';
             const div = hd?`<span class="flex-shrink-0 text-xs text-red-400 font-bold flex items-center gap-1"><i class="fas fa-triangle-exclamation"></i>${p.motivo_nome||p.obs_divergencia||'Divergência'}</span>`:`<span class="flex-shrink-0 text-xs text-emerald-500 flex items-center gap-1"><i class="fas fa-check"></i>OK</span>`;
-            return `<div class="flex items-center gap-2 px-3 py-2.5 border-b border-gray-700/50 last:border-0 ${hd?'bg-red-950/20':''}"><span class="font-mono font-bold text-white text-sm w-20 flex-shrink-0">#${p.numero_pedido}</span>${cli}${val}${div}</div>`;
+            const entrega = p.numero_entrega ? `<span class="flex-shrink-0 text-xs text-gray-600 ml-2">${p.numero_entrega}ª entrega</span>` : '';
+            return `<div class="flex items-center gap-2 px-3 py-2.5 border-b border-gray-700/50 last:border-0 ${hd?'bg-red-950/20':''}"><span class="font-mono font-bold text-white text-sm w-20 flex-shrink-0">#${p.numero_pedido}</span>${cli}${val}${entrega}${div}</div>`;
         }).join('');
     }).catch(()=>{el.innerHTML='<p class="text-xs text-red-400 italic p-4">Erro ao carregar pedidos.</p>';});
 }
@@ -1055,12 +1068,13 @@ function _carregarDiverg(mapaId) {
             const hd  = parseInt(p.tem_divergencia)===1;
             const cli = p.nome_cliente?`<span class="text-gray-500 text-xs truncate max-w-[140px]">${p.nome_cliente}</span>`:'';
             const val = p.valor_pedido?`<span class="text-gray-500 text-xs flex-shrink-0">R$ ${parseFloat(p.valor_pedido).toLocaleString('pt-BR',{minimumFractionDigits:2})}</span>`:'';
+            const entrega = p.numero_entrega ? `<span class="text-gray-600 text-xs flex-shrink-0">${p.numero_entrega}ª entrega</span>` : '';
             const selO= motivos.map(m=>`<option value="${m.id}"${p.motivo_id==m.id?' selected':''}>${m.nome}</option>`).join('');
             return `<div class="bg-gray-800 border ${hd?'border-red-800/60':'border-gray-700/60'} rounded-xl p-3 space-y-2" id="dc${i}">
                 <div class="flex items-center gap-2 flex-wrap">
                     <?php if ($is_edit): ?><input type="checkbox" id="dchk${i}" ${hd?'checked':''} onchange="dcTog(${i})" class="w-4 h-4 rounded accent-orange-500 flex-shrink-0"><?php endif; ?>
                     <label for="dchk${i}" class="font-mono font-bold text-white cursor-pointer">#${p.numero_pedido}</label>
-                    ${cli}<span class="flex-1"></span>${val}
+                    ${cli}<span class="flex-1"></span>${entrega}${val}
                 </div>
                 <?php if ($is_edit): ?>
                 <div id="dd${i}" ${hd?'':'style="display:none"'} class="space-y-2 pl-6">

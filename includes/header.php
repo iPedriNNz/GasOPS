@@ -683,7 +683,7 @@ try {
             <i class="fas fa-list ic-ag"></i>Meus Agendamentos
         </a>
         <a href="/meus_mapas.php" class="nav-item <?= $mapas_active?'active':'' ?>">
-            <i class="fas fa-truck ic-mapas"></i>Meus Mapas
+            <i class="fas fa-truck ic-mapas"></i>Mapas
         </a>
         <?php else: ?>
         <a href="/todos_pedidos.php" class="nav-item <?= $agenda_active?'active':'' ?>">
