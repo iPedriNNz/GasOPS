@@ -302,24 +302,14 @@ Proibida reprodução, distribuição ou uso comercial sem autorização.
 ---
 
 **Última atualização**: Abril 2026
-**Versão**: 1.4.0 (Roteirização Inteligente + Dual Environment)
-**Versioning**: Git Tags - `v1.0.0`, `v1.0.1`, `v1.1.0`, `v1.2.0`, `v1.3.0`, `v1.4.0`
+**Versão**: 1.4.1 (Roteirização Inteligente + Dual Environment)
+**Versioning**: Git Tags - `v1.0.0`, `v1.0.1`, `v1.1.0`, `v1.2.0`, `v1.3.0`, `v1.4.0`, `v1.4.1`
 
-## 🆕 Últimas Atualizações (v1.4.0)
+## 🆕 Últimas Atualizações (v1.4.1)
 
-### ✨ Novas Funcionalidades
-- **Roteirização Inteligente**: Sistema tournament-style que aprende padrões de frequência de clientes na sequência de entregas — otimiza rotas de forma independente do OTIF
-- **Dual Environment Setup**: Separação clara entre desenvolvimento (test server) e produção — cada um com sua própria database e configuração
-- **CSV Parsing Dinâmico**: Sistema robusto que detecta estrutura de CSV automaticamente, sem depender de índices fixos
-- **Validação de Formato de Valor**: Suporte a formatação brasileira com separadores de milhares (ponto) e decimais (vírgula)
 
 ### 🐛 Correções Críticas
-- **Roteirização independente do OTIF**: Corrigido header para que Roteirização e OTIF sejam menus independentes
-- **CSV com estruturas variáveis**: Parser agora funciona com CSVs de diferentes formatos e colunas em diferentes posições
-- **Match de rota aprimorado**: Tenta match inicial por código, depois por substring de nome para maior flexibilidade
-- **Parsing de valores**: Regex agora aceita valores com separador de milhares (.xxx,xx)
+- **Melhorias** dashboard_otif atualizado para levar em consideração somente % de mapas pagos, novos filtros em otif.php
 
 ### 🔧 Melhorias Técnicas
-- **Configuração separada para testes**: Novo arquivo `includes/config-test.php` para servidor de testes
-- **FTP deploy separado para prod**: Script `deploy_ftp_prod.py` com exclusões apropriadas para ambiente de produção
-- **Automação de deploy**: Scripts Python para sincronização FTP com validação de ambiente
+- **Desempenho** Melhoria geral de desempenho gráfico e back-end.
