@@ -62,20 +62,27 @@ $geral = $pdo->prepare("
         SUM(total_entregas) AS entregas, SUM(total_divergencias) AS diverg,
         COUNT(*) AS mapas,
         COALESCE(SUM(valor_total),0)  AS total_valor,
-        COALESCE(SUM(valor_frete),0)  AS total_frete
+        COALESCE(SUM(valor_frete),0)  AS total_frete,
+        SUM(CASE WHEN valor_total > 0 AND valor_frete > 0 THEN 1 ELSE 0 END) AS mapas_com_frete,
+        SUM(CASE WHEN valor_total > 0 AND (valor_frete IS NULL OR valor_frete <= 0) THEN 1 ELSE 0 END) AS mapas_sem_frete,
+        COALESCE(SUM(CASE WHEN valor_total > 0 AND valor_frete > 0 THEN valor_total ELSE 0 END),0) AS total_valor_com_frete,
+        COALESCE(SUM(CASE WHEN valor_total > 0 AND (valor_frete IS NULL OR valor_frete <= 0) THEN valor_total ELSE 0 END),0) AS total_valor_sem_frete
     FROM otif_mapas WHERE data_entrega BETWEEN ? AND ?
 ");
 $geral->execute([$di,$df]); $geral = $geral->fetch();
 $otif_pct = (float)($geral['pct'] ?? 0);
 $otif_cor = $otif_pct >= $otif_meta ? 'emerald' : ($otif_pct >= $otif_alerta ? 'yellow' : 'red');
-$pct_frete_geral = $geral['total_valor'] > 0
-    ? round($geral['total_frete'] / $geral['total_valor'] * 100, 2) : null;
+$pct_frete_geral = ($geral['total_valor_com_frete'] ?? 0) > 0
+    ? round($geral['total_frete'] / $geral['total_valor_com_frete'] * 100, 2) : null;
 
 /* ── 2. Evolução diária ──────────────────────────────────────── */
 $evol = $pdo->prepare("
     SELECT data_entrega AS dia,
            ROUND((SUM(total_entregas)-SUM(total_divergencias))/NULLIF(SUM(total_entregas),0)*100,1) AS pct,
-           ROUND(SUM(valor_frete)/NULLIF(SUM(valor_total),0)*100,2) AS pct_frete,
+           ROUND(
+               SUM(CASE WHEN valor_total > 0 AND valor_frete > 0 THEN valor_frete ELSE 0 END)
+               / NULLIF(SUM(CASE WHEN valor_total > 0 AND valor_frete > 0 THEN valor_total ELSE 0 END),0) * 100
+           ,2) AS pct_frete,
            SUM(total_entregas) AS entregas, SUM(total_divergencias) AS diverg
     FROM otif_mapas WHERE data_entrega BETWEEN ? AND ?
     GROUP BY dia ORDER BY dia
@@ -156,15 +163,39 @@ $valor_risco->execute([$di,$df]); $valor_risco = $valor_risco->fetch();
 /* ── 6. Top clientes com mais divergências ───────────────────── */
 $top_cli_div = $pdo->prepare("
     SELECT
-        COALESCE(NULLIF(TRIM(mp.cliente_nome),''), 'Não identificado') AS cliente,
+        MIN(src.cliente_display) AS cliente,
+        src.cliente_key,
         COUNT(*) AS total_div,
-        COALESCE(SUM(mp.valor_pedido), 0) AS valor_total_div
-    FROM otif_mapa_pedidos mp
-    JOIN otif_mapas m ON mp.mapa_id = m.id
-    WHERE m.data_entrega BETWEEN ? AND ?
-      AND mp.tem_divergencia = 1
-      AND mp.cliente_nome IS NOT NULL AND mp.cliente_nome != ''
-    GROUP BY cliente ORDER BY total_div DESC, valor_total_div DESC
+        COALESCE(SUM(src.valor_pedido), 0) AS valor_total_div
+    FROM (
+        SELECT
+            UPPER(TRIM(COALESCE(
+                NULLIF(mp.cliente_nome,''),
+                NULLIF(mp.nome_cliente,''),
+                NULLIF(p.cliente_nome,''),
+                CONCAT('Pedido #', mp.numero_pedido),
+                'Não identificado'
+            ))) AS cliente_key,
+            TRIM(COALESCE(
+                NULLIF(mp.cliente_nome,''),
+                NULLIF(mp.nome_cliente,''),
+                NULLIF(p.cliente_nome,''),
+                CONCAT('Pedido #', mp.numero_pedido),
+                'Não identificado'
+            )) AS cliente_display,
+            mp.valor_pedido
+        FROM otif_mapa_pedidos mp
+        JOIN otif_mapas m ON mp.mapa_id = m.id
+        LEFT JOIN pedidos p ON p.numero_pedido = mp.numero_pedido
+        WHERE m.data_entrega BETWEEN ? AND ?
+          AND (
+                mp.tem_divergencia = 1
+                OR mp.motivo_id IS NOT NULL
+                OR NULLIF(TRIM(mp.obs_divergencia),'') IS NOT NULL
+              )
+    ) src
+    GROUP BY src.cliente_key
+    ORDER BY total_div DESC, valor_total_div DESC
     LIMIT 8
 ");
 $top_cli_div->execute([$di,$df]); $top_cli_div = $top_cli_div->fetchAll();
@@ -410,7 +441,7 @@ include 'includes/header.php';
             <div class="text-center"><p class="text-xs text-gray-500">Crítico</p><p class="font-black text-red-400"><?=$otif_critico?>%</p></div>
             <?php if($pct_frete_geral!==null): ?>
             <div class="text-center">
-                <p class="text-xs text-gray-500">% Frete Médio</p>
+                <p class="text-xs text-gray-500">% Frete Pago (mapas fechados)</p>
                 <p class="font-black <?=$pct_frete_geral>4?'text-red-400':($pct_frete_geral>3?'text-yellow-400':'text-emerald-400')?>"><?=$pct_frete_geral?>%</p>
             </div>
             <?php endif; ?>
@@ -443,6 +474,41 @@ include 'includes/header.php';
                 <span class="font-black text-red-400">Mapas: <?=(int)($dist_frete['acima_4'] ?? 0)?></span>
             </div>
         </div>
+    </div>
+</div>
+
+<!-- ══ Separação Frete Pago x Pendente ═════════════════════════ -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
+    <div class="glass-card rounded-2xl p-4 border border-emerald-700/30 bg-emerald-950/20">
+        <p class="text-xs text-emerald-300 uppercase tracking-wide mb-2">
+            <i class="fas fa-circle-check mr-1"></i>Mapas com frete informado (frete já fechado e cadastrado)
+        </p>
+        <div class="flex justify-between text-sm mb-1">
+            <span class="text-gray-400">Qtd. mapas</span>
+            <span class="font-black text-emerald-400"><?= (int)($geral['mapas_com_frete'] ?? 0) ?></span>
+        </div>
+        <div class="flex justify-between text-sm mb-1">
+            <span class="text-gray-400">Valor dos mapas</span>
+            <span class="font-bold text-gray-200">R$ <?= number_format((float)($geral['total_valor_com_frete'] ?? 0),0,',','.') ?></span>
+        </div>
+        <div class="flex justify-between text-sm">
+            <span class="text-gray-400">Frete pago</span>
+            <span class="font-bold text-orange-300">R$ <?= number_format((float)($geral['total_frete'] ?? 0),0,',','.') ?></span>
+        </div>
+    </div>
+    <div class="glass-card rounded-2xl p-4 border border-yellow-700/30 bg-yellow-950/20">
+        <p class="text-xs text-yellow-300 uppercase tracking-wide mb-2">
+            <i class="fas fa-hourglass-half mr-1"></i>Mapas sem frete informado (pendentes de pagamento)
+        </p>
+        <div class="flex justify-between text-sm mb-1">
+            <span class="text-gray-400">Qtd. mapas</span>
+            <span class="font-black text-yellow-400"><?= (int)($geral['mapas_sem_frete'] ?? 0) ?></span>
+        </div>
+        <div class="flex justify-between text-sm">
+            <span class="text-gray-400">Valor dos mapas pendentes</span>
+            <span class="font-bold text-gray-200">R$ <?= number_format((float)($geral['total_valor_sem_frete'] ?? 0),0,',','.') ?></span>
+        </div>
+        <p class="text-[11px] text-yellow-200/80 mt-2">Estes mapas nao entram no denominador da % de frete pago.</p>
     </div>
 </div>
 
