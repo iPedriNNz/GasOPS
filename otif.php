@@ -27,29 +27,16 @@ if ($hid_id > 0) {
     }
 }
 
-function calcFinalizacao(string $data_entrega): string {
-    $dow = (int)date('N', strtotime($data_entrega));
-    if ($dow === 5) return date('Y-m-d', strtotime($data_entrega . ' +3 days'));
-    if ($dow === 6) return date('Y-m-d', strtotime($data_entrega . ' +2 days'));
-    return date('Y-m-d', strtotime($data_entrega . ' +1 day'));
-}
-
-// ── Calcular data de entrega: próximo dia útil (segunda se fim de semana) ────
-function calcDataEntrega(string $data_mapa): string {
-    $dow = (int)date('N', strtotime($data_mapa));
-    // N: 1=segunda, 2=terça, ..., 5=sexta, 6=sábado, 7=domingo
-    if ($dow === 5) return date('Y-m-d', strtotime($data_mapa . ' +3 days')); // sexta → segunda
-    if ($dow === 6) return date('Y-m-d', strtotime($data_mapa . ' +2 days')); // sábado → segunda
-    if ($dow === 7) return date('Y-m-d', strtotime($data_mapa . ' +1 day'));  // domingo → segunda
-    return date('Y-m-d', strtotime($data_mapa . ' +1 day')); // outro dia → próximo dia
-}
-
+// ── Auto-finalização: data_entrega < hoje → finaliza ─────────
+// Regra simples: mapa fecha automaticamente no dia seguinte à entrega
 try {
-    $mv = $pdo->query("SELECT id, data_entrega FROM otif_mapas WHERE status='em_aberto' AND data_entrega IS NOT NULL")->fetchAll();
-    foreach ($mv as $m) {
-        if (date('Y-m-d') >= calcFinalizacao($m['data_entrega']))
-            $pdo->prepare("UPDATE otif_mapas SET status='finalizado', finalizado_em=NOW() WHERE id=? AND status='em_aberto'")->execute([$m['id']]);
-    }
+    $pdo->prepare("
+        UPDATE otif_mapas
+        SET status='finalizado', finalizado_em=NOW()
+        WHERE status='em_aberto'
+          AND data_entrega IS NOT NULL
+          AND data_entrega < CURDATE()
+    ")->execute();
 } catch (Throwable $e) {}
 
 // ── Excluir ──────────────────────────────────────────────────
@@ -83,24 +70,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
     $rota_id      = (int)($_POST['rota_id']      ?? 0) ?: null;
     $motorista_id = (int)($_POST['motorista_id'] ?? 0) ?: null;
 
-    // ── Lógica de data_entrega ────────────────────────────────────
-    // Se Pouso Alegre (rota_id = 10) E checkbox "Entrega de Hoje" marcado
-    $data_mapa = $_POST['data_mapa_criacao'] ?? date('Y-m-d');
-    $entrega_mesmo_dia = 0;
-
-    // Na EDIÇÃO, usar a data_entrega original (não recalcular)
-    if ($id_edit > 0 && isset($mapa_edit) && $mapa_edit) {
-        $data_e = $mapa_edit['data_entrega'];
-        $entrega_mesmo_dia = (int)$mapa_edit['entrega_mesmo_dia'];
-    }
-    // Na CRIAÇÃO, calcular data_entrega baseado em data_mapa_criacao
-    elseif ($rota_id == 10 && isset($_POST['entrega_mesmo_dia'])) {
-        $entrega_mesmo_dia = 1;
-        $data_e = $data_mapa;  // Entrega no mesmo dia (apenas Pouso Alegre)
-    } else {
-        // Calcular próximo dia útil (não entrega em fim de semana)
-        $data_e = calcDataEntrega($data_mapa);
-    }
+    // ── Data de entrega: sempre o que o usuário informou ─────────
+    // Sem incrementos automáticos. O cadastro define a data de entrega.
+    $data_e = $_POST['data_entrega'] ?? date('Y-m-d');
+    $entrega_mesmo_dia = 0; // mantido para compatibilidade de coluna
 
     $peso         = (float)str_replace(',','.',($_POST['peso_total_kg'] ?? 0));
     $valor        = (float)str_replace(',','.',($_POST['valor_total']   ?? 0));
@@ -126,6 +99,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
     )));
 
     if ($numero && $data_e) {
+        // Antes de recriar pedidos na edição, guardar divergências por nº do pedido para reaplicar depois
+        $preserve_div = [];
+        if ($id_edit > 0) {
+            $pv = $pdo->prepare("SELECT numero_pedido, tem_divergencia, motivo_id, obs_divergencia FROM otif_mapa_pedidos WHERE mapa_id=?");
+            $pv->execute([$id_edit]);
+            foreach ($pv->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $k = cleanPedido($row['numero_pedido'] ?? '');
+                if ($k !== '') {
+                    $preserve_div[$k] = $row;
+                }
+            }
+        }
         try {
             if ($id_edit > 0) {
                 $pdo->prepare("UPDATE otif_mapas SET numero_mapa=?,rota_id=?,motorista_id=?,data_entrega=?,entrega_mesmo_dia=?,peso_total_kg=?,valor_total=?,valor_frete=?,observacoes=? WHERE id=?")
@@ -151,6 +136,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
             header('Location: otif.php'); exit;
         }
 
+        // ── REORDENAR PEDIDOS SEGUINDO ROTEIRIZAÇÃO HISTÓRICA ────
+        // Antes de inserir, aplica a sequência de clientes da rota
+        if ($rota_id) {
+            try {
+                // 1. Buscar sequência histórica de clientes para esta rota
+                $seq_stmt = $pdo->prepare("
+                    SELECT cliente_nome,
+                           ROUND(SUM(posicao * frequencia) / SUM(frequencia), 2) AS posicao_media,
+                           SUM(frequencia) AS total_aparicoes
+                    FROM otif_cliente_posicao
+                    WHERE rota_id = ?
+                    GROUP BY cliente_nome
+                    ORDER BY posicao_media ASC
+                ");
+                $seq_stmt->execute([$rota_id]);
+                $sequencia_historica = $seq_stmt->fetchAll(PDO::FETCH_ASSOC);
+
+                if (!empty($sequencia_historica)) {
+                    // 2. Montar mapa de posição dos clientes
+                    $pos_map = [];
+                    foreach ($sequencia_historica as $idx => $item) {
+                        $pos_map[$item['cliente_nome']] = $idx;
+                    }
+
+                    // 3. Reordenar pedidos conforme sequência histórica
+                    $pedidos_arr_novo = [];
+                    $pedidos_sem_historico = [];
+
+                    foreach ($pedidos_arr as $np) {
+                        $cli = $pedidos_enrich[$np]['cliente'] ?? null;
+                        if ($cli && isset($pos_map[$cli])) {
+                            // Cliente tem histórico, ordena pela posição
+                            $pedidos_arr_novo[$pos_map[$cli]][] = $np;
+                        } else {
+                            // Cliente novo (sem histórico), vai no final
+                            $pedidos_sem_historico[] = $np;
+                        }
+                    }
+
+                    // 4. Flatten: combina clientes com histórico + novos clientes
+                    $pedidos_arr_reordenado = [];
+                    ksort($pedidos_arr_novo);
+                    foreach ($pedidos_arr_novo as $pedidos_do_cliente) {
+                        foreach ($pedidos_do_cliente as $np) {
+                            $pedidos_arr_reordenado[] = $np;
+                        }
+                    }
+                    // Adicionar clientes novos no final
+                    foreach ($pedidos_sem_historico as $np) {
+                        $pedidos_arr_reordenado[] = $np;
+                    }
+
+                    $pedidos_arr = $pedidos_arr_reordenado;
+                }
+            } catch (Throwable $e) {
+                error_log("[reordenacao] Erro ao aplicar roteirização: " . $e->getMessage());
+                // Se falhar, mantém a ordem original
+            }
+        }
+
         foreach ($pedidos_arr as $np) {
             if ($np === '') continue;
             $cli = $pedidos_enrich[$np]['cliente'] ?? null;
@@ -161,8 +206,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar_mapa']) && $is
                 $pdo->prepare("INSERT INTO otif_mapa_pedidos (mapa_id,numero_pedido) VALUES (?,?)")->execute([$mapa_id,$np]);
             }
         }
+
+        // Reaplica divergências nos pedidos que ainda existem no mapa (mesmo nº de pedido)
+        $upd_div = $pdo->prepare("UPDATE otif_mapa_pedidos SET tem_divergencia=1, motivo_id=?, obs_divergencia=? WHERE mapa_id=? AND numero_pedido=?");
+        foreach ($pedidos_arr as $np) {
+            if ($np === '' || !isset($preserve_div[$np])) {
+                continue;
+            }
+            $div = $preserve_div[$np];
+            $td = (int)($div['tem_divergencia'] ?? 0);
+            $mid_mot = isset($div['motivo_id']) && $div['motivo_id'] !== null && $div['motivo_id'] !== '' ? (int)$div['motivo_id'] : null;
+            $ob = trim((string)($div['obs_divergencia'] ?? ''));
+            if (!$td && !$mid_mot && $ob === '') {
+                continue;
+            }
+            $upd_div->execute([
+                $mid_mot ?: null,
+                $ob !== '' ? $ob : null,
+                $mapa_id,
+                $np,
+            ]);
+        }
+
         $cnt = count($pedidos_arr);
-        if ($cnt > 0) $pdo->prepare("UPDATE otif_mapas SET total_entregas=? WHERE id=?")->execute([$cnt,$mapa_id]);
+        // Resincroniza tabela agregada de divergências e totais (igual à lógica de salvar divergência por pedido)
+        $pdo->prepare("DELETE FROM otif_mapa_divergencias WHERE mapa_id=?")->execute([$mapa_id]);
+        $div_ins = $pdo->prepare("INSERT INTO otif_mapa_divergencias (mapa_id,motivo_id,motivo_outro,quantidade) VALUES (?,?,?,1)");
+        $st_ped_div = $pdo->prepare("SELECT tem_divergencia, motivo_id, obs_divergencia FROM otif_mapa_pedidos WHERE mapa_id=?");
+        $st_ped_div->execute([$mapa_id]);
+        $ndiv = 0;
+        foreach ($st_ped_div->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $td = (int)($row['tem_divergencia'] ?? 0);
+            $mid_mot = isset($row['motivo_id']) && $row['motivo_id'] !== null && $row['motivo_id'] !== '' ? (int)$row['motivo_id'] : null;
+            $ob = trim((string)($row['obs_divergencia'] ?? ''));
+            if (!$td && !$mid_mot && $ob === '') {
+                continue;
+            }
+            $ndiv++;
+            if ($mid_mot) {
+                $div_ins->execute([$mapa_id, $mid_mot, null]);
+            } elseif ($ob !== '') {
+                $div_ins->execute([$mapa_id, null, $ob]);
+            }
+        }
+        $pdo->prepare("UPDATE otif_mapas SET total_entregas=?, total_divergencias=? WHERE id=?")->execute([$cnt, $ndiv, $mapa_id]);
 
         // ── Notificar vendedores que pedidos entraram no mapa ────
         try {
@@ -301,9 +388,11 @@ switch ($range) {
     case 'dad':  $data_ini = date('Y-m-d', strtotime('-29 days')); $data_fim = date('Y-m-d'); break;
     default:     $data_ini = $_GET['ini'] ?? date('Y-m-d'); $data_fim = $_GET['fim'] ?? date('Y-m-d'); $range='custom';
 }
-$rota_f   = (int)($_GET['rota']   ?? 0);
-$status_f = $_GET['status']       ?? 'todos';
-$busca    = trim($_GET['q']       ?? '');
+$rota_f        = (int)($_GET['rota']   ?? 0);
+$status_f      = $_GET['status']       ?? 'todos';
+$busca         = trim($_GET['q']       ?? '');
+$filtro_frete  = $_GET['filtro_frete'] ?? ''; // 'pago', 'nao_pago', ou vazio para todos
+$filtro_motorista = (int)($_GET['filtro_motorista'] ?? 0);
 $pag      = max(1,(int)($_GET['p'] ?? 1));
 $por_pag  = 20; $offset = ($pag-1)*$por_pag;
 
@@ -315,6 +404,17 @@ $params = ($pesquisa_geral && $busca) || $busca_ignora_data ? [] : [$data_ini, $
 if ($rota_f)               { $where[] = "m.rota_id=?";   $params[] = $rota_f; }
 if ($status_f !== 'todos') { $where[] = "m.status=?";    $params[] = $status_f; }
 if ($busca)                { $where[] = "(m.numero_mapa LIKE ? OR rt.nome LIKE ?)"; $params[] = "%$busca%"; $params[] = "%$busca%"; }
+// Filtro de frete pago/não pago
+if ($filtro_frete === 'pago') {
+    $where[] = "m.valor_frete IS NOT NULL AND m.valor_frete > 0";
+} elseif ($filtro_frete === 'nao_pago') {
+    $where[] = "(m.valor_frete IS NULL OR m.valor_frete = 0)";
+}
+// Filtro de motorista
+if ($filtro_motorista > 0) {
+    $where[] = "m.motorista_id=?";
+    $params[] = $filtro_motorista;
+}
 $ws = implode(' AND ', $where);
 
 $res_stmt = $pdo->prepare("SELECT COUNT(*) AS total_mapas, SUM(total_entregas) AS total_entregas, SUM(total_divergencias) AS total_diverg, SUM(total_entregas-total_divergencias) AS total_ok, SUM(CASE WHEN status='em_aberto' THEN 1 ELSE 0 END) AS em_aberto FROM otif_mapas m LEFT JOIN rotas rt ON m.rota_id=rt.id WHERE $ws");
@@ -325,7 +425,7 @@ $cnt_stmt = $pdo->prepare("SELECT COUNT(*) FROM otif_mapas m LEFT JOIN rotas rt 
 $cnt_stmt->execute($params); $total_reg = (int)$cnt_stmt->fetchColumn();
 $total_pag = max(1,ceil($total_reg/$por_pag));
 
-$mapas_stmt = $pdo->prepare("SELECT m.*, rt.nome AS rota_nome, mt.nome AS motorista_nome, mt.placa AS motorista_placa, mt.peso_max_kg, u.nome AS criador_nome, (SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id=m.id) AS qtd_pedidos, (SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id=m.id AND tem_divergencia=1) AS qtd_div_pedidos FROM otif_mapas m LEFT JOIN rotas rt ON m.rota_id=rt.id LEFT JOIN motoristas mt ON m.motorista_id=mt.id LEFT JOIN usuarios u ON m.usuario_id=u.id WHERE $ws ORDER BY m.data_entrega DESC, m.id DESC LIMIT $por_pag OFFSET $offset");
+$mapas_stmt = $pdo->prepare("SELECT m.*, rt.nome AS rota_nome, mt.nome AS motorista_nome, mt.placa AS motorista_placa, mt.peso_max_kg, u.nome AS criador_nome, (SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id=m.id) AS qtd_pedidos, (SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id=m.id AND (tem_divergencia=1 OR motivo_id IS NOT NULL OR NULLIF(TRIM(obs_divergencia),'') IS NOT NULL)) AS qtd_div_pedidos FROM otif_mapas m LEFT JOIN rotas rt ON m.rota_id=rt.id LEFT JOIN motoristas mt ON m.motorista_id=mt.id LEFT JOIN usuarios u ON m.usuario_id=u.id WHERE $ws ORDER BY m.data_entrega DESC, m.id DESC LIMIT $por_pag OFFSET $offset");
 $mapas_stmt->execute($params); $mapas = $mapas_stmt->fetchAll();
 
 try { $rotas_f   = $pdo->query("SELECT id, nome FROM rotas ORDER BY nome")->fetchAll(); } catch(Exception $e){$rotas_f=[];}
@@ -333,7 +433,72 @@ try { $motores_f = $pdo->query("SELECT id, nome, placa FROM motoristas WHERE ati
 try { $motivos_f = $pdo->query("SELECT id, nome FROM otif_motivos_divergencia WHERE ativo=1 ORDER BY nome")->fetchAll(); } catch(Exception $e){$motivos_f=[];}
 
 $mapa_div_id = (isset($_GET['divergencias']) && is_numeric($_GET['divergencias'])) ? (int)$_GET['divergencias'] : 0;
-$qs_base = http_build_query(array_filter(['range'=>$range,'ini'=>($_GET['ini']??''),'fim'=>($_GET['fim']??''),'rota'=>$rota_f?:null,'status'=>$status_f!=='todos'?$status_f:null,'q'=>$busca?:null,'pesquisa_geral'=>$pesquisa_geral?'1':null]));
+$qs_base = http_build_query(array_filter(['range'=>$range,'ini'=>($_GET['ini']??''),'fim'=>($_GET['fim']??''),'rota'=>$rota_f?:null,'status'=>$status_f!=='todos'?$status_f:null,'q'=>$busca?:null,'pesquisa_geral'=>$pesquisa_geral?'1':null,'filtro_frete'=>$filtro_frete?:null,'filtro_motorista'=>$filtro_motorista?:null]));
+$modal_detalhes_payload = null;
+if ($modal_detalhes > 0) {
+    try {
+        $mds = $pdo->prepare("
+            SELECT
+                m.*,
+                rt.nome AS rota_nome,
+                mt.nome AS motorista_nome,
+                mt.placa AS motorista_placa,
+                mt.peso_max_kg,
+                u.nome AS criador_nome,
+                (SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id=m.id) AS qtd_pedidos,
+                (SELECT COUNT(*) FROM otif_mapa_pedidos WHERE mapa_id=m.id AND (
+                    tem_divergencia=1
+                    OR motivo_id IS NOT NULL
+                    OR NULLIF(TRIM(obs_divergencia),'') IS NOT NULL
+                )) AS qtd_div_pedidos
+            FROM otif_mapas m
+            LEFT JOIN rotas rt ON m.rota_id=rt.id
+            LEFT JOIN motoristas mt ON m.motorista_id=mt.id
+            LEFT JOIN usuarios u ON m.usuario_id=u.id
+            WHERE m.id=?
+            LIMIT 1
+        ");
+        $mds->execute([$modal_detalhes]);
+        $m = $mds->fetch(PDO::FETCH_ASSOC);
+        if ($m) {
+            $otif_m = ($m['total_entregas'] ?? 0) > 0
+                ? round((($m['total_entregas'] - $m['total_divergencias']) / $m['total_entregas']) * 100, 1)
+                : null;
+            $pct_f = ($m['valor_total'] > 0 && $m['valor_frete'] > 0)
+                ? round(($m['valor_frete'] / $m['valor_total']) * 100, 2)
+                : null;
+            $peso_pct = ($m['peso_max_kg'] > 0 && $m['peso_total_kg'] > 0)
+                ? round(($m['peso_total_kg'] / $m['peso_max_kg']) * 100)
+                : null;
+            $modal_detalhes_payload = [
+                'id' => (int)$m['id'],
+                'numero_mapa' => $m['numero_mapa'],
+                'status' => $m['status'],
+                'rota' => $m['rota_nome'] ?? '—',
+                'data_entrega' => date('d/m/Y', strtotime($m['data_entrega'])),
+                'motorista' => $m['motorista_nome'] ?? '—',
+                'placa' => $m['motorista_placa'] ?? '—',
+                'peso' => $m['peso_total_kg'] ? number_format($m['peso_total_kg'], 0, ',', '.') . ' kg' : null,
+                'peso_pct' => $peso_pct,
+                'valor' => $m['valor_total'] ? 'R$ ' . number_format($m['valor_total'], 2, ',', '.') : null,
+                'frete' => $m['valor_frete'] ? 'R$ ' . number_format($m['valor_frete'], 2, ',', '.') : null,
+                'pct_frete' => $pct_f,
+                'otif' => $otif_m,
+                'obs' => $m['observacoes'] ?? null,
+                'qtd_pedidos' => (int)($m['qtd_pedidos'] ?? 0),
+                'qtd_div' => (int)($m['qtd_div_pedidos'] ?? 0),
+                'criador' => $m['criador_nome'] ?? '—',
+                'is_edit' => $is_edit,
+                'is_admin' => $is_admin,
+                'range' => $range,
+                'data_ini' => $data_ini,
+                'data_fim' => $data_fim,
+            ];
+        }
+    } catch (Throwable $e) {
+        $modal_detalhes_payload = null;
+    }
+}
 
 include 'includes/header.php';
 ?>
@@ -390,14 +555,14 @@ include 'includes/header.php';
 <div class="bg-gray-800 border border-gray-700 rounded-2xl p-4 mb-5 space-y-3">
     <div class="flex flex-wrap gap-2 items-center">
         <?php foreach (['hoje'=>'Hoje','7d'=>'7 dias','15d'=>'15 dias','mes'=>'Mês','dad'=>'30 dias'] as $r=>$rl): ?>
-        <a href="?range=<?= $r ?>&rota=<?= $rota_f ?>&status=<?= $status_f ?>&q=<?= urlencode($busca) ?>"
+        <a href="?range=<?= $r ?>&rota=<?= $rota_f ?>&status=<?= $status_f ?>&q=<?= urlencode($busca) ?>&filtro_frete=<?= urlencode($filtro_frete) ?>&filtro_motorista=<?= $filtro_motorista ?>"
            class="px-3 py-1.5 rounded-full text-sm font-medium transition <?= $range===$r?'bg-[var(--primary)] text-black':'bg-gray-700 hover:bg-gray-600 text-gray-300' ?>">
             <?= $rl ?>
         </a>
         <?php endforeach; ?>
         <?php
-        $qs_pg = http_build_query(array_filter(['q'=>$busca?:null,'pesquisa_geral'=>'1','rota'=>$rota_f?:null,'status'=>$status_f!=='todos'?$status_f:null]));
-        $qs_nm = http_build_query(array_filter(['range'=>'hoje','q'=>$busca?:null,'rota'=>$rota_f?:null,'status'=>$status_f!=='todos'?$status_f:null]));
+        $qs_pg = http_build_query(array_filter(['q'=>$busca?:null,'pesquisa_geral'=>'1','rota'=>$rota_f?:null,'status'=>$status_f!=='todos'?$status_f:null,'filtro_frete'=>$filtro_frete?:null,'filtro_motorista'=>$filtro_motorista?:null]));
+        $qs_nm = http_build_query(array_filter(['range'=>'hoje','q'=>$busca?:null,'rota'=>$rota_f?:null,'status'=>$status_f!=='todos'?$status_f:null,'filtro_frete'=>$filtro_frete?:null,'filtro_motorista'=>$filtro_motorista?:null]));
         ?>
         <a href="?<?= $pesquisa_geral ? $qs_nm : $qs_pg ?>"
            class="px-3 py-1.5 rounded-full text-sm font-medium transition flex items-center gap-1 <?= $pesquisa_geral?'bg-red-600 hover:bg-red-700 text-white':'bg-gray-700 hover:bg-gray-600 text-gray-300' ?>">
@@ -419,6 +584,17 @@ include 'includes/header.php';
             <option value="todos">Todos</option>
             <option value="em_aberto"  <?= $status_f==='em_aberto' ?'selected':'' ?>>Em Aberto</option>
             <option value="finalizado" <?= $status_f==='finalizado'?'selected':'' ?>>Finalizados</option>
+        </select>
+        <select name="filtro_motorista" class="px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
+            <option value="">Todos os motoristas</option>
+            <?php foreach ($motores_f as $m): ?>
+            <option value="<?= $m['id'] ?>" <?= $filtro_motorista==$m['id']?'selected':'' ?>><?= htmlspecialchars($m['nome']) ?> (<?= htmlspecialchars($m['placa']) ?>)</option>
+            <?php endforeach; ?>
+        </select>
+        <select name="filtro_frete" class="px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
+            <option value="">Todos os fretes</option>
+            <option value="pago" <?= $filtro_frete==='pago'?'selected':'' ?>>Frete Pago</option>
+            <option value="nao_pago" <?= $filtro_frete==='nao_pago'?'selected':'' ?>>Sem Frete</option>
         </select>
         <div class="relative flex-1 min-w-[150px]">
             <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm"></i>
@@ -445,7 +621,8 @@ include 'includes/header.php';
     $frete_cor= $pct_f===null?'text-gray-600':($pct_f>4?'text-red-400':($pct_f>3?'text-yellow-400':'text-emerald-400'));
     $otif_cor = $otif_m===null?'text-gray-500':($otif_m>=95?'text-emerald-400':($otif_m>=85?'text-yellow-400':'text-red-400'));
     $peso_pct = ($m['peso_max_kg']>0&&$m['peso_total_kg']>0) ? round(($m['peso_total_kg']/$m['peso_max_kg'])*100) : null;
-    $has_div  = (int)($m['qtd_div_pedidos']??0)>0;
+    $qtd_div_real = max((int)($m['qtd_div_pedidos'] ?? 0), (int)($m['total_divergencias'] ?? 0));
+    $has_div  = $qtd_div_real > 0;
     $md = json_encode([
         'id'=>$m['id'],'numero_mapa'=>$m['numero_mapa'],'status'=>$m['status'],
         'rota'=>$m['rota_nome']??'—','data_entrega'=>date('d/m/Y',strtotime($m['data_entrega'])),
@@ -455,7 +632,7 @@ include 'includes/header.php';
         'valor'=>$m['valor_total']?'R$ '.number_format($m['valor_total'],2,',','.'):null,
         'frete'=>$m['valor_frete']?'R$ '.number_format($m['valor_frete'],2,',','.'):null,
         'pct_frete'=>$pct_f,'otif'=>$otif_m,'obs'=>$m['observacoes']??null,
-        'qtd_pedidos'=>(int)($m['qtd_pedidos']??0),'qtd_div'=>(int)($m['qtd_div_pedidos']??0),
+        'qtd_pedidos'=>(int)($m['qtd_pedidos']??0),'qtd_div'=>$qtd_div_real,
         'criador'=>$m['criador_nome']??'—','is_edit'=>$is_edit,'is_admin'=>$is_admin,
         'range'=>$range,'data_ini'=>$data_ini,'data_fim'=>$data_fim,
     ], JSON_HEX_APOS|JSON_HEX_QUOT);
@@ -474,7 +651,7 @@ include 'includes/header.php';
             <?php endif; ?>
             <?php if ($has_div): ?>
             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-red-900/40 text-red-400 border-red-800">
-                <i class="fas fa-triangle-exclamation mr-0.5"></i><?= $m['qtd_div_pedidos'] ?> div.
+                <i class="fas fa-triangle-exclamation mr-0.5"></i><?= $qtd_div_real ?> div.
             </span>
             <?php endif; ?>
         </div>
@@ -651,13 +828,12 @@ include 'includes/header.php';
         <input type="hidden" name="salvar_mapa" value="1"><input type="hidden" name="id_edit" value="<?= $mapa_edit['id']??0 ?>">
         <div class="grid grid-cols-2 gap-3">
             <div><label class="block text-xs text-gray-400 mb-1">Nº do Mapa *</label><input type="text" name="numero_mapa" required value="<?= htmlspecialchars($mapa_edit['numero_mapa']??'') ?>" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none"></div>
-            <div><label class="block text-xs text-gray-400 mb-1">Data do Mapa *</label><input type="date" name="data_mapa_criacao" required value="<?= $mapa_edit['data_entrega']??date('Y-m-d') ?>" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none"></div>
+            <div><label class="block text-xs text-gray-400 mb-1">Data de Entrega *</label><input type="date" name="data_entrega" required value="<?= $mapa_edit['data_entrega']??date('Y-m-d') ?>" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none"></div>
             <div><label class="block text-xs text-gray-400 mb-1">Rota</label>
-                <select name="rota_id" id="campo-rota" onchange="atualizarCheckboxPouso()" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
+                <select name="rota_id" id="campo-rota" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
                     <option value="">— Selecione —</option>
                     <?php foreach ($rotas_f as $r): ?><option value="<?= $r['id'] ?>" <?= ($mapa_edit['rota_id']??0)==$r['id']?'selected':'' ?>><?= htmlspecialchars($r['nome']) ?></option><?php endforeach; ?>
                 </select></div>
-            <div id="rota-pouso-alegre-wrapper" class="hidden"><label class="block text-xs text-gray-400 mb-1"><input type="checkbox" name="entrega_mesmo_dia" id="entrega_mesmo_dia" <?= ($mapa_edit['entrega_mesmo_dia']??0)==1?'checked':'' ?> class="w-4 h-4 rounded"> ✓ Entrega de Hoje</label></div>
             <div><label class="block text-xs text-gray-400 mb-1">Motorista</label>
                 <select name="motorista_id" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
                     <option value="">— Selecione —</option>
@@ -788,19 +964,18 @@ include 'includes/header.php';
         </div>
         <div class="grid grid-cols-2 gap-3">
             <div><label class="block text-xs text-gray-400 mb-1">Nº do Mapa *</label><input type="text" id="imp-f-numero" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm font-mono focus:border-[var(--primary)] focus:outline-none"></div>
-            <div><label class="block text-xs text-gray-400 mb-1">Data do Mapa *</label><input type="date" id="imp-f-data-mapa" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none"></div>
+            <div><label class="block text-xs text-gray-400 mb-1">Data de Entrega *</label><input type="date" id="imp-f-data-mapa" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none"></div>
         </div>
         <div class="grid grid-cols-2 gap-3">
             <div>
                 <label class="block text-xs text-gray-400 mb-1">Rota <span id="imp-rota-hint" class="text-gray-600 font-normal ml-1"></span></label>
-                <select id="imp-f-rota" onchange="atualizarCheckboxPousoImportacao()" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
+                <select id="imp-f-rota" class="w-full px-3 py-2 bg-gray-700 rounded-xl border border-gray-600 text-sm focus:border-[var(--primary)] focus:outline-none">
                     <option value="">— Selecione a rota cadastrada —</option>
                     <?php foreach ($rotas_f as $r): ?>
                     <option value="<?= $r['id'] ?>" data-nome="<?= htmlspecialchars(strtoupper($r['nome'])) ?>" data-cod="<?= htmlspecialchars(preg_match('/^(\d+)/',$r['nome'],$mm)?$mm[1]:'') ?>"><?= htmlspecialchars($r['nome']) ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div id="imp-pouso-wrapper" class="hidden"><label class="block text-xs text-gray-400 mb-1"><input type="checkbox" name="imp-entrega-hoje" id="imp-entrega-hoje" class="w-4 h-4 rounded"> ✓ Entrega de Hoje</label></div>
         </div>
         <div>
             <label class="block text-xs text-gray-400 mb-1">Motorista <span id="imp-motor-hint" class="text-gray-600 font-normal ml-1"></span></label>
@@ -841,7 +1016,6 @@ include 'includes/header.php';
     <input type="hidden" name="motorista_id"  id="ifs-motorista"><input type="hidden" name="data_entrega" id="ifs-data">
     <input type="hidden" name="peso_total_kg" id="ifs-peso"><input type="hidden" name="valor_total"  id="ifs-valor">
     <input type="hidden" name="pedidos_lista" id="ifs-pedidos"><input type="hidden" name="pedidos_json" id="ifs-pedidos-json">
-    <input type="hidden" name="entrega_mesmo_dia" id="ifs-entrega-mesmo-dia" value="0">
     <input type="hidden" name="observacoes"   value="">
 </form>
 <?php endif; ?>
@@ -1014,15 +1188,33 @@ function _dr(rowId, fieldId, val, isHtml=false) {
     if (isHtml) el.innerHTML=val; else el.textContent=val;
 }
 
+function _normOtifPedidosApi(raw) {
+    if (Array.isArray(raw)) return { pedidos: raw, divergencias_mapa: [] };
+    return { pedidos: raw.pedidos || [], divergencias_mapa: raw.divergencias_mapa || [] };
+}
+
 function _carregarPedidos(mapaId) {
     const el = document.getElementById('det-ped-lista');
     el.innerHTML = '<div class="flex items-center gap-2 text-gray-500 text-sm p-4"><div class="w-4 h-4 border-2 border-gray-600 border-t-[var(--primary)] rounded-full animate-spin"></div> Carregando...</div>';
-    fetch(`/api/otif_pedidos.php?mapa_id=${mapaId}`).then(r=>r.json()).then(data=>{
-        if (!data.length){el.innerHTML='<p class="text-xs text-gray-600 italic p-4">Nenhum pedido cadastrado.</p>';return;}
-        const nd = data.filter(p=>parseInt(p.tem_divergencia)===1).length;
-        document.getElementById('tab-ped-count').textContent=`(${data.length})`;
-        document.getElementById('tab-div-count').textContent=nd>0?`(${nd})`:'';
-        el.innerHTML = data.map(p=>{
+    fetch(`/api/otif_pedidos.php?mapa_id=${mapaId}`).then(r=>r.json()).then(raw=>{
+        const { pedidos, divergencias_mapa } = _normOtifPedidosApi(raw);
+        if (!pedidos.length) {
+            if (divergencias_mapa.length) {
+                el.innerHTML = `<p class="text-xs text-amber-300 italic p-4">Este mapa tem divergência registrada no histórico, mas sem pedidos na lista. Veja a aba <strong>Divergências</strong> para o detalhe.</p>`;
+                document.getElementById('tab-ped-count').textContent = '';
+                document.getElementById('tab-div-count').textContent = `(${divergencias_mapa.length})`;
+            } else {
+                el.innerHTML = '<p class="text-xs text-gray-600 italic p-4">Nenhum pedido cadastrado.</p>';
+                document.getElementById('tab-ped-count').textContent = '';
+                document.getElementById('tab-div-count').textContent = '';
+            }
+            return;
+        }
+        const nd = pedidos.filter(p=>parseInt(p.tem_divergencia)===1).length;
+        const ndBadge = Math.max(nd, divergencias_mapa.length);
+        document.getElementById('tab-ped-count').textContent=`(${pedidos.length})`;
+        document.getElementById('tab-div-count').textContent=ndBadge>0?`(${ndBadge})`:'';
+        el.innerHTML = pedidos.map(p=>{
             const hd = parseInt(p.tem_divergencia)===1;
             const cli = p.nome_cliente?`<span class="text-gray-500 text-xs truncate flex-1" title="${p.nome_cliente}">${p.nome_cliente}</span>`:'<span class="flex-1"></span>';
             const val = p.valor_pedido?`<span class="text-gray-400 text-xs font-semibold flex-shrink-0">R$ ${parseFloat(p.valor_pedido).toLocaleString('pt-BR',{minimumFractionDigits:2})}</span>`:'';
@@ -1059,22 +1251,51 @@ function _carregarDiverg(mapaId) {
     cont.innerHTML='<div class="flex items-center gap-2 text-gray-500 text-sm p-4"><div class="w-4 h-4 border-2 border-gray-600 border-t-orange-500 rounded-full animate-spin"></div> Carregando pedidos...</div>';
     foot.classList.add('hidden');
 
-    fetch(`/api/otif_pedidos.php?mapa_id=${mapaId}`).then(r=>r.json()).then(data=>{
-        if (!data.length){cont.innerHTML='<p class="text-sm text-gray-600 italic p-4">Este mapa não tem pedidos cadastrados.</p>';return;}
-        <?php if ($is_edit): ?>foot.classList.remove('hidden');<?php endif; ?>
+    fetch(`/api/otif_pedidos.php?mapa_id=${mapaId}`).then(r=>r.json()).then(raw=>{
+        const { pedidos, divergencias_mapa } = _normOtifPedidosApi(raw);
+        if (!pedidos.length && !divergencias_mapa.length) {
+            cont.innerHTML = '<p class="text-sm text-gray-600 italic p-4">Este mapa não tem pedidos cadastrados.</p>';
+            <?php if ($is_edit): ?>foot.classList.add('hidden');<?php endif; ?>
+            window._divData = [];
+            return;
+        }
+        <?php if ($is_edit): ?>
+        if (pedidos.length) foot.classList.remove('hidden'); else foot.classList.add('hidden');
+        <?php endif; ?>
         const motivos = <?= json_encode(array_map(fn($m)=>['id'=>$m['id'],'nome'=>$m['nome']],$motivos_f),JSON_HEX_TAG) ?>;
-        cont.innerHTML = `<div class="bg-orange-950/30 border border-orange-900/50 rounded-xl px-3 py-2 text-xs text-orange-400 mb-3 flex items-center gap-2"><i class="fas fa-triangle-exclamation"></i> Marque os pedidos com divergência e selecione o motivo.</div>`
-        + data.map((p,i)=>{
+        const _esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        let extraHtml = '';
+        if (divergencias_mapa.length) {
+            extraHtml = divergencias_mapa.map(d => {
+                const label = d.motivo_nome || d.motivo_outro || d.obs || 'Divergência registrada';
+                return `<div class="bg-amber-950/40 border border-amber-700/50 rounded-xl p-3 mb-2 text-sm text-amber-100">
+                    <p class="font-bold text-amber-300"><i class="fas fa-map mr-1"></i>Divergência no mapa</p>
+                    <p class="text-gray-300 mt-1 text-xs">${_esc(label)}</p>
+                </div>`;
+            }).join('');
+            const algumPed = pedidos.some(p => parseInt(p.tem_divergencia) === 1);
+            if (pedidos.length && !algumPed) {
+                extraHtml += `<div class="bg-gray-800/90 border border-amber-600/40 rounded-xl p-3 mb-3 text-xs text-amber-200/95 leading-snug">
+                    Existe divergência registrada para este mapa, mas nenhum pedido está marcado. Isso costuma ocorrer após <strong>editar o mapa</strong> (pedidos foram recadastrados). A partir de agora, ao salvar o mapa, divergências órfãs são removidas. Marque o pedido correto abaixo e salve.
+                </div>`;
+            }
+        }
+        if (!pedidos.length) {
+            cont.innerHTML = extraHtml + '<p class="text-sm text-gray-500 italic p-4">Não há pedidos neste mapa para vincular divergências.</p>';
+            window._divData = [];
+            return;
+        }
+        cont.innerHTML = extraHtml + `<div class="bg-orange-950/30 border border-orange-900/50 rounded-xl px-3 py-2 text-xs text-orange-400 mb-3 flex items-center gap-2"><i class="fas fa-triangle-exclamation"></i> Marque os pedidos com divergência e selecione o motivo.</div>`
+        + pedidos.map((p,i)=>{
             const hd  = parseInt(p.tem_divergencia)===1;
             const cli = p.nome_cliente?`<span class="text-gray-500 text-xs truncate max-w-[140px]">${p.nome_cliente}</span>`:'';
             const val = p.valor_pedido?`<span class="text-gray-500 text-xs flex-shrink-0">R$ ${parseFloat(p.valor_pedido).toLocaleString('pt-BR',{minimumFractionDigits:2})}</span>`:'';
-            const entrega = p.numero_entrega ? `<span class="text-gray-600 text-xs flex-shrink-0">${p.numero_entrega}ª entrega</span>` : '';
             const selO= motivos.map(m=>`<option value="${m.id}"${p.motivo_id==m.id?' selected':''}>${m.nome}</option>`).join('');
             return `<div class="bg-gray-800 border ${hd?'border-red-800/60':'border-gray-700/60'} rounded-xl p-3 space-y-2" id="dc${i}">
                 <div class="flex items-center gap-2 flex-wrap">
                     <?php if ($is_edit): ?><input type="checkbox" id="dchk${i}" ${hd?'checked':''} onchange="dcTog(${i})" class="w-4 h-4 rounded accent-orange-500 flex-shrink-0"><?php endif; ?>
                     <label for="dchk${i}" class="font-mono font-bold text-white cursor-pointer">#${p.numero_pedido}</label>
-                    ${cli}<span class="flex-1"></span>${entrega}${val}
+                    ${cli}<span class="flex-1"></span>${val}
                 </div>
                 <?php if ($is_edit): ?>
                 <div id="dd${i}" ${hd?'':'style="display:none"'} class="space-y-2 pl-6">
@@ -1084,7 +1305,7 @@ function _carregarDiverg(mapaId) {
                 <?php else: ?>${hd?`<div class="pl-6 text-xs text-red-400">${p.motivo_nome||p.obs_divergencia||'Divergência registrada'}</div>`:''}<?php endif; ?>
             </div>`;
         }).join('');
-        window._divData = data.map(p=>({id:p.id,num:p.numero_pedido}));
+        window._divData = pedidos.map(p=>({id:p.id,num:p.numero_pedido}));
     }).catch(()=>{cont.innerHTML='<p class="text-xs text-red-400 italic p-4">Erro ao carregar pedidos.</p>';});
 }
 
@@ -1331,28 +1552,18 @@ function impPreencherPreview(d){
     // Debug: log rota encontrado
     console.log('Rota CSV:', d.rota_nome, 'Código:', d.rota_cod, 'Selecionado:', rs.value, 'Encontrada:', rotaEncontrada);
 
-    // Atualizar checkbox Pouso Alegre se a rota foi selecionada
-    atualizarCheckboxPousoImportacao();
 }
 function impConfirmar(){
     const num=document.getElementById('imp-f-numero').value.trim();
     const dataMapa=document.getElementById('imp-f-data-mapa').value||new Date().toISOString().split('T')[0];
     const rotaId=document.getElementById('imp-f-rota').value;
-    const entregaHoje=document.getElementById('imp-entrega-hoje')?.checked || false;
 
     if(!num){alert('Informe o número do mapa.');document.getElementById('imp-f-numero').focus();return;}
-    if(!dataMapa){alert('Informe a data do mapa.');document.getElementById('imp-f-data-mapa').focus();return;}
+    if(!dataMapa){alert('Informe a data de entrega.');document.getElementById('imp-f-data-mapa').focus();return;}
     if(!rotaId){alert('Selecione a rota.');document.getElementById('imp-f-rota').focus();return;}
 
-    // Calcular data de entrega: se Pouso Alegre + checkbox → mesmo dia, senão → D+1
-    let dt;
-    const baseDate = new Date(dataMapa);
-    if(rotaId == 10 && entregaHoje){
-        dt = dataMapa;  // Entrega no mesmo dia
-    } else {
-        baseDate.setDate(baseDate.getDate() + 1);
-        dt = baseDate.toISOString().split('T')[0];  // D+1
-    }
+    // Data de entrega = exatamente o que o usuário informou (sem incremento)
+    const dt = dataMapa;
 
     const form = document.getElementById('imp-form-submit');
     if(!form) { alert('Formulário não encontrado'); return; }
@@ -1361,7 +1572,6 @@ function impConfirmar(){
     setVal('ifs-numero', num);
     setVal('ifs-data', dt);
     setVal('ifs-rota', rotaId);
-    setVal('ifs-entrega-mesmo-dia', entregaHoje ? '1' : '0');
     setVal('ifs-motorista', document.getElementById('imp-f-motorista').value);
     setVal('ifs-peso', document.getElementById('imp-f-peso').value);
     setVal('ifs-valor', document.getElementById('imp-f-valor').value);
@@ -1369,41 +1579,13 @@ function impConfirmar(){
     setVal('ifs-pedidos-json', JSON.stringify(_impPedidos.map(p=>({num:p.num,cliente:p.cliente||null,valor:p.valor!==undefined?p.valor:null}))));
     form.submit();
 }
-function atualizarCheckboxPousoImportacao(){
-    const rotaSelect=document.getElementById('imp-f-rota');
-    const wrapper=document.getElementById('imp-pouso-wrapper');
-    const checkbox=document.getElementById('imp-entrega-hoje');
-    if(rotaSelect.value==10){
-        wrapper.classList.remove('hidden');
-    } else {
-        wrapper.classList.add('hidden');
-        if(checkbox) checkbox.checked=false;
-    }
-}
-// ── Mostrar/Esconder checkbox "Entrega de Hoje" conforme rota ────
-function atualizarCheckboxPouso(){
-    const rotaSelect = document.getElementById('campo-rota');
-    const pousoWrapper = document.getElementById('rota-pouso-alegre-wrapper');
-    const entregaCheckbox = document.getElementById('entrega_mesmo_dia');
-
-    if(rotaSelect.value == 10){
-        pousoWrapper.classList.remove('hidden');
-    } else {
-        pousoWrapper.classList.add('hidden');
-        entregaCheckbox.checked = false;
-    }
-}
 // Atualizar na carga da página
 document.addEventListener('DOMContentLoaded', function() {
-    atualizarCheckboxPouso();
 
     // Se veio de link direto com modal_detalhes=ID, abrir o modal automaticamente
-    const urlParams = new URLSearchParams(window.location.search);
-    const modalDetalhesId = urlParams.get('modal_detalhes');
-    if (modalDetalhesId) {
-        setTimeout(() => {
-            abrirDetalhe(JSON.parse('{"id":'+parseInt(modalDetalhesId)+'}'));
-        }, 300);
+    const modalDetalhesData = <?= json_encode($modal_detalhes_payload, JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    if (modalDetalhesData && modalDetalhesData.id) {
+        setTimeout(() => abrirDetalhe(modalDetalhesData), 300);
     }
 });
 </script>
