@@ -22,18 +22,10 @@ if (isset($_SESSION['user_id'])) {
 }
 
 // ─── Banco de Dados ───────────────────────────────────────────
-define('DB_HOST', 'sql302.infinityfree.com');
-define('DB_NAME', 'if0_41328780_pedidos');
-define('DB_USER', 'if0_41328780');
-define('DB_PASS', 'JDByj8rO6qKQhKF');
+#privado
 
 // ─── SMTP (MailerSend) ────────────────────────────────────────
-define('SMTP_HOST', 'smtp.mailersend.net');
-define('SMTP_PORT', 587);
-define('SMTP_USER', 'MS_QdA75C@test-nrw7gym0m8jg2k8e.mlsender.net');
-define('SMTP_PASS', 'mssp.K7prS9N.351ndgw29pdgzqx8.D5huRt2');
-define('SMTP_FROM', 'MS_QdA75C@test-nrw7gym0m8jg2k8e.mlsender.net');
-define('SMTP_NAME', 'Gasômetro Madeiras');
+#privado
 
 // ─── Conexão PDO ─────────────────────────────────────────────
 try {
